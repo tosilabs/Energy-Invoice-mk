@@ -1,0 +1,61 @@
+title: Energy Invoice MK Advanced
+path: evn-energy
+icon: mdi:lightning-bolt
+type: masonry
+cards:
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      ## ⚡ Fatura
+      {% if state_attr(e,'billing_status') == 'ok' %}
+      # {{ states(e) }} MKD
+      {{ state_attr(e,'period_start') }} — {{ state_attr(e,'period_end') }}
+      Parashikimi: **{{ state_attr(e,'estimated_bill_mkd') }} MKD**
+      {% else %}
+      {{ state_attr(e,'billing_error') or 'Kontrollo sensorin.' }}
+      {% endif %}
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      ## 🎯 Buxheti VT
+      {% if state_attr(e,'billing_status') == 'ok' %}
+      # {{ state_attr(e,'vt_remaining') }} kWh
+      Rezerva e periudhës
+      Sot VT: **{{ state_attr(e,'today_vt') if state_attr(e,'today_vt') is not none else '—' }} kWh**
+      Mbeten sot: **{{ state_attr(e,'today_vt_remaining') if state_attr(e,'today_vt_remaining') is not none else '—' }} kWh**
+      {% else %}
+      Nuk ka të dhëna të verifikuara.
+      {% endif %}
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      ## ⚖️ Balanca
+      {% if state_attr(e,'billing_status') == 'ok' %}
+      | VT | NT |
+      |---:|---:|
+      | {{ state_attr(e,'vt_kwh') }} kWh | {{ state_attr(e,'nt_kwh') }} kWh |
+      | {{ state_attr(e,'vt_share') }}% | {{ state_attr(e,'nt_share') }}% |
+      {% else %}
+      —
+      {% endif %}
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      {% set d = state_attr(e,'consumer_breakdown') or {} %}
+      ## 🏠 Home / EV
+      {% if state_attr(e,'billing_status') == 'ok' and d.get('status') == 'ok' %}
+      | Konsumatori | kWh | MKD |
+      |---|---:|---:|
+      | Home | {{ d.home.total_kwh }} | {{ d.home.cost_mkd }} |
+      | EV | {{ d.ev.total_kwh }} | {{ d.ev.cost_mkd }} |
+      | Të tjera | {{ d.unallocated.total_kwh }} | {{ d.unallocated.cost_mkd }} |
+      | Pagesat fikse | — | {{ d.fixed_mkd }} |
+      {% else %}
+      {{ d.get('error') or 'Konfiguro sensorët Daily Home dhe EV.' }}
+      {% endif %}
+  - type: button
+    name: Konfigurimi
+    icon: mdi:cog
+    tap_action:
+      action: navigate
+      navigation_path: /config/integrations
