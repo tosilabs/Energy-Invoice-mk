@@ -44,11 +44,19 @@
       },
       "billing": {
         "title": "Periudha e faturimit dhe njoftime",
-        "description": "Vendos datën e fillimit të periudhës **aktuale** të faturimit (nga fatura juaj e fundit EVN). Në këtë hap ruhet një snapshot i leximeve aktuale.",
+        "description": "Vendos datat e faturimit. Për periudhat e kaluara përdoren leximet historike ose leximet fillestare që jep ti.",
         "data": {
           "period_start_date": "Data e fillimit të periudhës aktuale",
           "notify_on_period_end": "Dërgo njoftim kur ndryshon periudha",
-          "notify_service": "Shërbimi i njoftimeve (p.sh. notify.mobile_app)"
+          "notify_service": "Shërbimi i njoftimeve (p.sh. notify.mobile_app)",
+          "period_end_date": "Fundi i periudhës (opsional)",
+          "billing_day": "Dita mujore e resetimit (fillimi i periudhës së re)",
+          "auto_reset": "Resetim automatik",
+          "target_percent": "Objektivi i sigurisë VT (%)",
+          "vt_share_target": "Përqindja e synuar VT (%)",
+          "target_block": "Blloku maksimal i synuar (1 ose 2)",
+          "opening_peak": "Leximi fillestar VT (kWh, korrigjim opsional)",
+          "opening_offpeak": "Leximi fillestar NT (kWh, korrigjim opsional)"
         },
         "data_description": {
           "period_start_date": "Dita e parë e periudhës në faturën tuaj të fundit EVN"
@@ -56,7 +64,8 @@
       }
     },
     "error": {
-      "no_sensor_selected": "Ju lutem zgjidhni të paktën një sensor energjie."
+      "no_sensor_selected": "Ju lutem zgjidhni të paktën një sensor energjie.",
+      "invalid_dates": "Datat e faturimit nuk janë valide"
     },
     "abort": {
       "already_configured": "Ky matës është tashmë i konfiguruar."
@@ -66,7 +75,7 @@
     "step": {
       "init": {
         "title": "Përditëso cilësimet",
-        "description": "Përditëso tarifat, sensorët ose fillimin e periudhës.",
+        "description": "Vendos datat e faturimit. Për periudhat e kaluara përdoren leximet historike ose leximet fillestare që jep ti.",
         "data": {
           "peak_entity": "Sensori akumulativ VT",
           "offpeak_entity": "Sensori akumulativ NT",
@@ -81,32 +90,82 @@
           "vat_percent": "TVSH %",
           "municipal_tax": "Taksa komunale MKD/muaj",
           "notify_on_period_end": "Dërgo njoftim kur ndryshon periudha",
-          "notify_service": "Shërbimi i njoftimeve"
+          "notify_service": "Shërbimi i njoftimeve",
+          "period_end_date": "Fundi i periudhës (opsional)",
+          "billing_day": "Dita mujore e resetimit (fillimi i periudhës së re)",
+          "auto_reset": "Resetim automatik",
+          "target_percent": "Objektivi i sigurisë VT (%)",
+          "vt_share_target": "Përqindja e synuar VT (%)",
+          "target_block": "Blloku maksimal i synuar (1 ose 2)",
+          "opening_peak": "Leximi fillestar VT (kWh, korrigjim opsional)",
+          "opening_offpeak": "Leximi fillestar NT (kWh, korrigjim opsional)"
         }
       }
+    },
+    "error": {
+      "invalid_dates": "Datat e faturimit nuk janë valide",
+      "no_sensor_selected": "Zgjidh të paktën një matës"
     }
   },
   "entity": {
     "sensor": {
-      "vt_consumption":              { "name": "Konsum VT (periudha aktuale)" },
-      "nt_consumption":              { "name": "Konsum NT (periudha aktuale)" },
-      "total_consumption":           { "name": "Konsum Total (periudha aktuale)" },
-      "vt_cost":                     { "name": "Kosto Energjia VT" },
-      "nt_cost":                     { "name": "Kosto Energjia NT" },
-      "energy_cost":                 { "name": "Kosto Energjia (VT+NT)" },
-      "td_cost":                     { "name": "Kosto Transmetim dhe Shpërndarje" },
-      "vat_amount":                  { "name": "TVSH (18%)" },
-      "total_cost":                  { "name": "Fatura Totale (periudha aktuale)" },
-      "daily_average_cost":          { "name": "Mesatarja Ditore" },
-      "estimated_monthly":           { "name": "Fatura e Vlerësuar Mujore" },
-      "previous_month_cost":         { "name": "Fatura Muajit të Kaluar" },
-      "previous_month_consumption":  { "name": "Konsum Muajit të Kaluar" },
-      "last_30_days_consumption":    { "name": "Konsum 30 Ditët e Fundit" },
-      "last_30_days_cost":           { "name": "Kosto 30 Ditët e Fundit" },
-      "previous_period_consumption": { "name": "Konsum Periudhës së Mëparshme" },
-      "previous_period_cost":        { "name": "Kosto Periudhës së Mëparshme" },
-      "this_year_consumption":       { "name": "Konsum Këtë Vit" },
-      "this_year_cost":              { "name": "Kosto Këtë Vit" }
+      "vt_consumption": {
+        "name": "Konsum VT (periudha aktuale)"
+      },
+      "nt_consumption": {
+        "name": "Konsum NT (periudha aktuale)"
+      },
+      "total_consumption": {
+        "name": "Konsum Total (periudha aktuale)"
+      },
+      "vt_cost": {
+        "name": "Kosto Energjia VT"
+      },
+      "nt_cost": {
+        "name": "Kosto Energjia NT"
+      },
+      "energy_cost": {
+        "name": "Kosto Energjia (VT+NT)"
+      },
+      "td_cost": {
+        "name": "Kosto Transmetim dhe Shpërndarje"
+      },
+      "vat_amount": {
+        "name": "TVSH (18%)"
+      },
+      "total_cost": {
+        "name": "Fatura Totale (periudha aktuale)"
+      },
+      "daily_average_cost": {
+        "name": "Mesatarja Ditore"
+      },
+      "estimated_monthly": {
+        "name": "Fatura e Vlerësuar Mujore"
+      },
+      "previous_month_cost": {
+        "name": "Fatura Muajit të Kaluar"
+      },
+      "previous_month_consumption": {
+        "name": "Konsum Muajit të Kaluar"
+      },
+      "last_30_days_consumption": {
+        "name": "Konsum 30 Ditët e Fundit"
+      },
+      "last_30_days_cost": {
+        "name": "Kosto 30 Ditët e Fundit"
+      },
+      "previous_period_consumption": {
+        "name": "Konsum Periudhës së Mëparshme"
+      },
+      "previous_period_cost": {
+        "name": "Kosto Periudhës së Mëparshme"
+      },
+      "this_year_consumption": {
+        "name": "Konsum Këtë Vit"
+      },
+      "this_year_cost": {
+        "name": "Kosto Këtë Vit"
+      }
     }
   }
 }

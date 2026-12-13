@@ -44,11 +44,19 @@
       },
       "billing": {
         "title": "Period na naplatuvanje i notifikacii",
-        "description": "Vnesete ja pochetochna data na **tekoven** naplatuvachki period (od vashata posledna EVN smetka). Vo ovoj chekоr se snimaat tekоvnite ochituvanja.",
+        "description": "Поставете датуми и почетни состојби.",
         "data": {
           "period_start_date": "Pochetna data na tekoven period",
           "notify_on_period_end": "Isprati notifikacija pri promena na periоd",
-          "notify_service": "Servis za notifikacii (pr. notify.mobile_app)"
+          "notify_service": "Servis za notifikacii (pr. notify.mobile_app)",
+          "period_end_date": "Крај на период (опционално)",
+          "billing_day": "Ден за почеток на нов период",
+          "auto_reset": "Автоматско затворање",
+          "target_percent": "Цел за ВТ (%)",
+          "vt_share_target": "Целен удел ВТ (%)",
+          "target_block": "Целен максимален блок (1 или 2)",
+          "opening_peak": "Почетна ВТ состојба (kWh)",
+          "opening_offpeak": "Почетна НТ состојба (kWh)"
         },
         "data_description": {
           "period_start_date": "Prviot den od periodot na vashata posledna EVN smetka"
@@ -56,7 +64,8 @@
       }
     },
     "error": {
-      "no_sensor_selected": "Ve molime odberete barem eden senzor za energija."
+      "no_sensor_selected": "Ve molime odberete barem eden senzor za energija.",
+      "invalid_dates": "Невалидни датуми"
     },
     "abort": {
       "already_configured": "Ova brojilo e veke konfigurirano."
@@ -66,7 +75,7 @@
     "step": {
       "init": {
         "title": "Azhuriraj postavki",
-        "description": "Azhurirajte gi tarifite, senzoritе ili pochetokot na naplatniot period.",
+        "description": "Поставете датуми и почетни состојби.",
         "data": {
           "peak_entity": "VT akumulativen senzor",
           "offpeak_entity": "NT akumulativen senzor",
@@ -81,32 +90,82 @@
           "vat_percent": "DDV %",
           "municipal_tax": "Komunalna taksa MKD/mesec",
           "notify_on_period_end": "Isprati notifikacija pri promena na period",
-          "notify_service": "Servis za notifikacii"
+          "notify_service": "Servis za notifikacii",
+          "period_end_date": "Крај на период (опционално)",
+          "billing_day": "Ден за почеток на нов период",
+          "auto_reset": "Автоматско затворање",
+          "target_percent": "Цел за ВТ (%)",
+          "vt_share_target": "Целен удел ВТ (%)",
+          "target_block": "Целен максимален блок (1 или 2)",
+          "opening_peak": "Почетна ВТ состојба (kWh)",
+          "opening_offpeak": "Почетна НТ состојба (kWh)"
         }
       }
+    },
+    "error": {
+      "invalid_dates": "Невалидни датуми",
+      "no_sensor_selected": "Изберете најмалку едно броило"
     }
   },
   "entity": {
     "sensor": {
-      "vt_consumption":              { "name": "VT Potrosuvachka (tekoven period)" },
-      "nt_consumption":              { "name": "NT Potrosuvachka (tekoven period)" },
-      "total_consumption":           { "name": "Vkupna Potrosuvachka (tekoven period)" },
-      "vt_cost":                     { "name": "Troshok VT Energija" },
-      "nt_cost":                     { "name": "Troshok NT Energija" },
-      "energy_cost":                 { "name": "Troshok Energija (VT+NT)" },
-      "td_cost":                     { "name": "Troshok Prenos i Distribucija" },
-      "vat_amount":                  { "name": "DDV (18%)" },
-      "total_cost":                  { "name": "Vkupna Smetka (tekoven period)" },
-      "daily_average_cost":          { "name": "Dnevna Prosechna Smetka" },
-      "estimated_monthly":           { "name": "Prochena Mesechna Smetka" },
-      "previous_month_cost":         { "name": "Smetka Minatiot Mesec" },
-      "previous_month_consumption":  { "name": "Potrosuvachka Minatiot Mesec" },
-      "last_30_days_consumption":    { "name": "Potrosuvachka Poslednite 30 Dena" },
-      "last_30_days_cost":           { "name": "Smetka Poslednite 30 Dena" },
-      "previous_period_consumption": { "name": "Potrosuvachka Prethoodniot Period" },
-      "previous_period_cost":        { "name": "Smetka Prethoodniot Period" },
-      "this_year_consumption":       { "name": "Potrosuvachka Ovaa Godina" },
-      "this_year_cost":              { "name": "Smetka Ovaa Godina" }
+      "vt_consumption": {
+        "name": "VT Potrosuvachka (tekoven period)"
+      },
+      "nt_consumption": {
+        "name": "NT Potrosuvachka (tekoven period)"
+      },
+      "total_consumption": {
+        "name": "Vkupna Potrosuvachka (tekoven period)"
+      },
+      "vt_cost": {
+        "name": "Troshok VT Energija"
+      },
+      "nt_cost": {
+        "name": "Troshok NT Energija"
+      },
+      "energy_cost": {
+        "name": "Troshok Energija (VT+NT)"
+      },
+      "td_cost": {
+        "name": "Troshok Prenos i Distribucija"
+      },
+      "vat_amount": {
+        "name": "DDV (18%)"
+      },
+      "total_cost": {
+        "name": "Vkupna Smetka (tekoven period)"
+      },
+      "daily_average_cost": {
+        "name": "Dnevna Prosechna Smetka"
+      },
+      "estimated_monthly": {
+        "name": "Prochena Mesechna Smetka"
+      },
+      "previous_month_cost": {
+        "name": "Smetka Minatiot Mesec"
+      },
+      "previous_month_consumption": {
+        "name": "Potrosuvachka Minatiot Mesec"
+      },
+      "last_30_days_consumption": {
+        "name": "Potrosuvachka Poslednite 30 Dena"
+      },
+      "last_30_days_cost": {
+        "name": "Smetka Poslednite 30 Dena"
+      },
+      "previous_period_consumption": {
+        "name": "Potrosuvachka Prethoodniot Period"
+      },
+      "previous_period_cost": {
+        "name": "Smetka Prethoodniot Period"
+      },
+      "this_year_consumption": {
+        "name": "Potrosuvachka Ovaa Godina"
+      },
+      "this_year_cost": {
+        "name": "Smetka Ovaa Godina"
+      }
     }
   }
 }

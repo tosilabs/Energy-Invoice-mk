@@ -4,7 +4,7 @@ DOMAIN = "energy_invoice_mk"
 PLATFORMS = ["sensor"]
 
 # Update interval
-UPDATE_INTERVAL_MINUTES = 30
+UPDATE_INTERVAL_MINUTES = 1
 
 # ===========================================================================
 # EVN Macedonia tariff rates - valid from 01.01.2026 (ERC decision)
@@ -130,3 +130,15 @@ INVOICE_DIR = "www/invoices"
 # EVN branding colors for PDF invoice
 EVN_BLUE = "#003F87"
 EVN_YELLOW = "#FFD700"
+
+# Billing calendar and consumption control
+CONF_BILLING_DAY = "billing_day"
+DEFAULT_BILLING_DAY = 1
+CONF_PERIOD_END_DATE = "period_end_date"
+CONF_AUTO_RESET = "auto_reset"
+CONF_TARGET_PERCENT = "target_percent"
+CONF_VT_SHARE_TARGET = "vt_share_target"
+CONF_TARGET_BLOCK = "target_block"
+CONF_PERIOD_REVISION = "period_revision"
+CONF_OPENING_PEAK = "opening_peak"
+CONF_OPENING_OFFPEAK = "opening_offpeak"

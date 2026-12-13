@@ -44,11 +44,19 @@
       },
       "billing": {
         "title": "Billing Period & Notifications",
-        "description": "Enter the start date of your **current** billing period (from your last EVN invoice). A snapshot of current meter readings is captured at this step.",
+        "description": "Set billing dates and optional opening readings. Historical boundaries must be available or supplied manually.",
         "data": {
           "period_start_date": "Current billing period start date",
           "notify_on_period_end": "Send notification when period changes",
-          "notify_service": "Notification service (e.g. notify.mobile_app)"
+          "notify_service": "Notification service (e.g. notify.mobile_app)",
+          "period_end_date": "Billing end (optional override)",
+          "billing_day": "Monthly reset day (start of next period)",
+          "auto_reset": "Automatic rollover",
+          "target_percent": "VT limit safety target (%)",
+          "vt_share_target": "Preferred VT share (%)",
+          "target_block": "Target maximum block (1 or 2)",
+          "opening_peak": "Opening VT reading (kWh, optional correction)",
+          "opening_offpeak": "Opening NT reading (kWh, optional correction)"
         },
         "data_description": {
           "period_start_date": "First day of the period shown on your latest EVN invoice"
@@ -56,7 +64,8 @@
       }
     },
     "error": {
-      "no_sensor_selected": "Please select at least one energy sensor."
+      "no_sensor_selected": "Please select at least one energy sensor.",
+      "invalid_dates": "Invalid billing dates"
     },
     "abort": {
       "already_configured": "This meter is already configured."
@@ -66,7 +75,7 @@
     "step": {
       "init": {
         "title": "Update Settings",
-        "description": "Update tariff rates, sensors, or billing period start. Changes take effect immediately.",
+        "description": "Set billing dates and optional opening readings. Historical boundaries must be available or supplied manually.",
         "data": {
           "peak_entity": "Peak (VT) accumulative sensor",
           "offpeak_entity": "Off-peak (NT) accumulative sensor",
@@ -81,32 +90,82 @@
           "vat_percent": "VAT / DDV %",
           "municipal_tax": "Municipal tax MKD/month",
           "notify_on_period_end": "Send notification when period changes",
-          "notify_service": "Notification service"
+          "notify_service": "Notification service",
+          "period_end_date": "Billing end (optional override)",
+          "billing_day": "Monthly reset day (start of next period)",
+          "auto_reset": "Automatic rollover",
+          "target_percent": "VT limit safety target (%)",
+          "vt_share_target": "Preferred VT share (%)",
+          "target_block": "Target maximum block (1 or 2)",
+          "opening_peak": "Opening VT reading (kWh, optional correction)",
+          "opening_offpeak": "Opening NT reading (kWh, optional correction)"
         }
       }
+    },
+    "error": {
+      "invalid_dates": "Invalid billing dates",
+      "no_sensor_selected": "Select at least one meter"
     }
   },
   "entity": {
     "sensor": {
-      "vt_consumption":             { "name": "VT Consumption (current period)" },
-      "nt_consumption":             { "name": "NT Consumption (current period)" },
-      "total_consumption":          { "name": "Total Consumption (current period)" },
-      "vt_cost":                    { "name": "VT Energy Cost" },
-      "nt_cost":                    { "name": "NT Energy Cost" },
-      "energy_cost":                { "name": "Energy Cost (VT+NT)" },
-      "td_cost":                    { "name": "Transmission & Distribution Cost" },
-      "vat_amount":                 { "name": "VAT (DDV 18%)" },
-      "total_cost":                 { "name": "Total Bill (current period)" },
-      "daily_average_cost":         { "name": "Daily Average Cost" },
-      "estimated_monthly":          { "name": "Estimated Monthly Bill" },
-      "previous_month_cost":        { "name": "Previous Month Bill" },
-      "previous_month_consumption": { "name": "Previous Month Consumption" },
-      "last_30_days_consumption":   { "name": "Last 30 Days Consumption" },
-      "last_30_days_cost":          { "name": "Last 30 Days Cost" },
-      "previous_period_consumption":{ "name": "Previous Billing Period Consumption" },
-      "previous_period_cost":       { "name": "Previous Billing Period Cost" },
-      "this_year_consumption":      { "name": "This Year Consumption" },
-      "this_year_cost":             { "name": "This Year Cost" }
+      "vt_consumption": {
+        "name": "VT Consumption (current period)"
+      },
+      "nt_consumption": {
+        "name": "NT Consumption (current period)"
+      },
+      "total_consumption": {
+        "name": "Total Consumption (current period)"
+      },
+      "vt_cost": {
+        "name": "VT Energy Cost"
+      },
+      "nt_cost": {
+        "name": "NT Energy Cost"
+      },
+      "energy_cost": {
+        "name": "Energy Cost (VT+NT)"
+      },
+      "td_cost": {
+        "name": "Transmission & Distribution Cost"
+      },
+      "vat_amount": {
+        "name": "VAT (DDV 18%)"
+      },
+      "total_cost": {
+        "name": "Total Bill (current period)"
+      },
+      "daily_average_cost": {
+        "name": "Daily Average Cost"
+      },
+      "estimated_monthly": {
+        "name": "Estimated Monthly Bill"
+      },
+      "previous_month_cost": {
+        "name": "Previous Month Bill"
+      },
+      "previous_month_consumption": {
+        "name": "Previous Month Consumption"
+      },
+      "last_30_days_consumption": {
+        "name": "Last 30 Days Consumption"
+      },
+      "last_30_days_cost": {
+        "name": "Last 30 Days Cost"
+      },
+      "previous_period_consumption": {
+        "name": "Previous Billing Period Consumption"
+      },
+      "previous_period_cost": {
+        "name": "Previous Billing Period Cost"
+      },
+      "this_year_consumption": {
+        "name": "This Year Consumption"
+      },
+      "this_year_cost": {
+        "name": "This Year Cost"
+      }
     }
   }
 }
