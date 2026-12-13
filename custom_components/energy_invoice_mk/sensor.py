@@ -72,7 +72,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
         name="VT Consumption (current period)",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         icon="mdi:lightning-bolt",
     ),
     EnergyInvoiceSensorDescription(
@@ -81,7 +81,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
         name="NT Consumption (current period)",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         icon="mdi:lightning-bolt-outline",
     ),
     EnergyInvoiceSensorDescription(
@@ -90,7 +90,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
         name="Total Consumption (current period)",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         icon="mdi:counter",
     ),
     EnergyInvoiceSensorDescription(
@@ -297,6 +297,11 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
         # Rich attributes on the total_cost sensor (for Lovelace cards and automations)
         if self._data_key == DATA_TOTAL_COST:
             return {
+                **{k: data.get(k) for k in ("period_end", "next_reset", "planned_days", "days_remaining",
+                    "vt_limit", "vt_target", "vt_remaining", "vt_daily_budget", "vt_daily_max",
+                    "vt_forecast", "nt_forecast", "vt_share", "nt_share", "vt_share_target",
+                    "target_percent", "target_block", "budget_status", "billing_status", "billing_error",
+                    "last_updated", "planned_cost_so_far", "history_coverage")},
                 "period_start": data.get(DATA_PERIOD_START),
                 "days_in_period": data.get(DATA_DAYS_IN_PERIOD),
                 "vt_kwh": data.get(DATA_VT_CONSUMPTION),

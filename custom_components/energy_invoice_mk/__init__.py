@@ -7,6 +7,8 @@ from datetime import date, timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.core import callback
 
 from .const import (
     CONF_LAST_INVOICE_END,
@@ -99,6 +101,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _register_services(hass, coordinator)
 
+    @callback
+    def _meter_changed(event):
+        hass.async_create_task(coordinator.async_request_refresh())
+
+    entities = [e for e in coordinator._get_entity_ids() if e]
+    if entities:
+        entry.async_on_unload(async_track_state_change_event(hass, entities, _meter_changed))
+
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 
@@ -116,14 +126,23 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 def _register_services(hass: HomeAssistant, coordinator: EnergyInvoiceCoordinator) -> None:
 
+    def _target(call):
+        entries = hass.data.get(DOMAIN, {})
+        entry_id = call.data.get('entry_id')
+        if entry_id in entries:
+            return entries[entry_id]
+        if entry_id is None and len(entries) == 1:
+            return next(iter(entries.values()))
+        raise ValueError('Select a valid entry_id')
+
     async def handle_generate_invoice(call: ServiceCall) -> None:
-        await coordinator.async_generate_invoice(
+        await _target(call).async_generate_invoice(
             month=call.data.get("month"),
             year=call.data.get("year"),
         )
 
     async def handle_reset_period(call: ServiceCall) -> None:
-        await coordinator.async_reset_period()
+        await _target(call).async_reset_period()
 
     async def handle_close_billing_period(call: ServiceCall) -> None:
         raw = call.data.get("period_end_date")
@@ -135,12 +154,12 @@ def _register_services(hass: HomeAssistant, coordinator: EnergyInvoiceCoordinato
             except ValueError:
                 _LOGGER.error("Invalid period_end_date: %s", raw)
                 return
-        await coordinator.async_close_billing_period(new_start_date=new_start)
+        await _target(call).async_close_billing_period(new_start_date=new_start)
 
     async def handle_calculate_period(call: ServiceCall) -> dict:
         start = date.fromisoformat(str(call.data["start_date"]))
         end = date.fromisoformat(str(call.data["end_date"]))
-        return await coordinator.async_calculate_period(start_date=start, end_date=end)
+        return await _target(call).async_calculate_period(start_date=start, end_date=end)
 
     if not hass.services.has_service(DOMAIN, "generate_invoice"):
         hass.services.async_register(DOMAIN, "generate_invoice", handle_generate_invoice)

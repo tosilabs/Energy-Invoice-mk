@@ -158,7 +158,7 @@ def generate_pdf_invoice(
 
     header_table = Table(
         [[
-            Paragraph("EVN Macedonia", header_style),
+            Paragraph("Energy Invoice MK — Estimate", header_style),
             Paragraph(f"СМЕТКА ЗА ЕЛЕКТРИЧНА ЕНЕРГИЈА\n{period_label}", subheader_style),
         ]],
         colWidths=[9 * cm, 9 * cm],
@@ -248,10 +248,10 @@ def generate_pdf_invoice(
 
     bill_rows = [
         bill_header,
-        row("ВТ 1 до 210", _kwh(b1_kwh), f"× {_rate(vt_block1_rate)} =", _mkd(data.get(DATA_VT_BLOCK1_COST, 0))),
-        row("ВТ 211 до 630", _kwh(b2_kwh), f"× {_rate(vt_block2_rate)} =", _mkd(data.get(DATA_VT_BLOCK2_COST, 0))),
-        row("ВТ 631 до 1050", _kwh(b3_kwh), f"× {_rate(vt_block3_rate)} =", _mkd(data.get(DATA_VT_BLOCK3_COST, 0))),
-        row("ВТ повеќе од 1050", _kwh(b4_kwh), f"× {_rate(vt_block4_rate)} =", _mkd(data.get(DATA_VT_BLOCK4_COST, 0))),
+        row(f"ВТ 1 до {7 * days_in_period}", _kwh(b1_kwh), f"× {_rate(vt_block1_rate)} =", _mkd(data.get(DATA_VT_BLOCK1_COST, 0))),
+        row(f"ВТ {7 * days_in_period}–{21 * days_in_period}", _kwh(b2_kwh), f"× {_rate(vt_block2_rate)} =", _mkd(data.get(DATA_VT_BLOCK2_COST, 0))),
+        row(f"ВТ {21 * days_in_period}–{35 * days_in_period}", _kwh(b3_kwh), f"× {_rate(vt_block3_rate)} =", _mkd(data.get(DATA_VT_BLOCK3_COST, 0))),
+        row(f"ВТ > {35 * days_in_period}", _kwh(b4_kwh), f"× {_rate(vt_block4_rate)} =", _mkd(data.get(DATA_VT_BLOCK4_COST, 0))),
         row("ВТ вкупно", _kwh(data.get(DATA_VT_CONSUMPTION, 0)), "", _mkd(data.get(DATA_VT_COST, 0)), bold=True),
         row("НТ", _kwh(nt_kwh), f"× {_rate(nt_rate)} =", _mkd(data.get(DATA_NT_COST, 0))),
         row("ВТ + НТ вкупно", _kwh(total_kwh), "", _mkd(data.get(DATA_ENERGY_COST, 0)), bold=True),

@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 import voluptuous as vol
+from datetime import date, timedelta
+from uuid import uuid4
+from .billing import next_boundary
+from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
+    CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
+    CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
@@ -148,25 +154,15 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._data.update(user_input)
 
-            # Capture snapshot at end of setup
-            snap_peak = _read_sensor_float(self.hass, self._data.get(CONF_PEAK_ENTITY))
-            snap_offpeak = _read_sensor_float(self.hass, self._data.get(CONF_OFFPEAK_ENTITY))
-            self._data[CONF_SNAPSHOT_PEAK] = snap_peak
-            self._data[CONF_SNAPSHOT_OFFPEAK] = snap_offpeak if snap_offpeak is not None else 0.0
-
+            # Opening readings are resolved at the actual billing boundary.
+            if not _valid_dates(self._data):
+                return self.async_show_form(step_id="billing", data_schema=_billing_schema(self._data),
+                                            errors={"base": "invalid_dates"})
+            self._data[CONF_PERIOD_REVISION] = uuid4().hex
             name = self._data.get(CONF_CONSUMER_NAME, "Energy Invoice MK")
             return self.async_create_entry(title=name, data=self._data)
 
-        return self.async_show_form(
-            step_id="billing",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PERIOD_START_DATE): selector.DateSelector(),
-                    vol.Optional(CONF_NOTIFY_ON_PERIOD_END, default=False): bool,
-                    vol.Optional(CONF_NOTIFY_SERVICE, default="notify.notify"): str,
-                }
-            ),
-        )
+        return self.async_show_form(step_id="billing", data_schema=_billing_schema({}))
 
     @staticmethod
     @callback
@@ -174,56 +170,84 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return EnergyInvoiceMKOptionsFlow(config_entry)
 
 
-class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
-    """Options flow — update tariffs, sensors, or billing period."""
+def _valid_dates(values):
+    try:
+        start = date.fromisoformat(values[CONF_PERIOD_START_DATE])
+        end = date.fromisoformat(values[CONF_PERIOD_END_DATE]) if values.get(CONF_PERIOD_END_DATE) else (
+            next_boundary(start, int(values.get(CONF_BILLING_DAY, 1))) - timedelta(days=1))
+        return start <= date.today() and 0 <= (end - start).days <= 62
+    except (ValueError, KeyError, TypeError):
+        return False
 
-    def __init__(self, config_entry) -> None:
-        self._config_entry = config_entry
+
+def _billing_schema(values):
+    schema = {
+        vol.Required(CONF_PERIOD_START_DATE, default=values.get(CONF_PERIOD_START_DATE, date.today().isoformat())): selector.DateSelector(),
+        vol.Required(CONF_BILLING_DAY, default=values.get(CONF_BILLING_DAY, 1)): _number(1, 31, 1),
+        vol.Required(CONF_AUTO_RESET, default=values.get(CONF_AUTO_RESET, True)): bool,
+        vol.Required(CONF_TARGET_PERCENT, default=values.get(CONF_TARGET_PERCENT, 90)): _number(50, 100, 1),
+        vol.Required(CONF_VT_SHARE_TARGET, default=values.get(CONF_VT_SHARE_TARGET, 40)): _number(0, 100, 1),
+        vol.Required(CONF_TARGET_BLOCK, default=values.get(CONF_TARGET_BLOCK, 2)): _number(1, 2, 1),
+        vol.Optional(CONF_OPENING_PEAK): _number(0, 100000000),
+        vol.Optional(CONF_OPENING_OFFPEAK): _number(0, 100000000),
+        vol.Optional(CONF_NOTIFY_ON_PERIOD_END, default=values.get(CONF_NOTIFY_ON_PERIOD_END, False)): bool,
+        vol.Optional(CONF_NOTIFY_SERVICE, default=values.get(CONF_NOTIFY_SERVICE, "notify.notify")): str,
+    }
+    end = values.get(CONF_PERIOD_END_DATE)
+    schema[vol.Optional(CONF_PERIOD_END_DATE, default=end) if end else vol.Optional(CONF_PERIOD_END_DATE)] = selector.DateSelector()
+    return vol.Schema(schema)
+
+
+class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
+    """Editable tariffs, dates, targets and opening readings."""
+    def __init__(self, config_entry):
+        self._entry = config_entry
 
     async def async_step_init(self, user_input=None):
+        cfg = {**self._entry.data, **self._entry.options}
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id)
+        active = coordinator._stored_data.get("active_period") if coordinator else None
+        if active:
+            cfg[CONF_PERIOD_START_DATE] = active["start"]
+            cfg[CONF_PERIOD_END_DATE] = active["end"]
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            if not _valid_dates(user_input):
+                errors["base"] = "invalid_dates"
+            elif not (user_input.get(CONF_PEAK_ENTITY) or user_input.get(CONF_OFFPEAK_ENTITY)):
+                errors["base"] = "no_sensor_selected"
+            else:
+                keys = (CONF_PERIOD_START_DATE, CONF_PERIOD_END_DATE, CONF_BILLING_DAY,
+                        CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY)
+                changed = any(user_input.get(k) != cfg.get(k) for k in keys)
+                manual = any(k in user_input for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK))
+                result = {**user_input}
+                if changed or manual or not active:
+                    result[CONF_PERIOD_REVISION] = uuid4().hex
+                else:
+                    result[CONF_PERIOD_REVISION] = cfg.get(CONF_PERIOD_REVISION, "legacy")
+                # Opening inputs are one-time corrections; keep only for the revision
+                # that needs them, not for future unrelated changes.
+                if not (changed or manual):
+                    for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK):
+                        if k in self._entry.options:
+                            result[k] = self._entry.options[k]
+                return self.async_create_entry(title="", data=result)
 
-        def get(key, default=None):
-            return self._config_entry.options.get(
-                key, self._config_entry.data.get(key, default)
-            )
-
-        peak = get(CONF_PEAK_ENTITY)
-        offpeak = get(CONF_OFFPEAK_ENTITY)
-        period_start = get(CONF_PERIOD_START_DATE)
-
-        sensor_schema: dict = {}
-        if peak:
-            sensor_schema[vol.Optional(CONF_PEAK_ENTITY, default=peak)] = _energy_sensor_selector()
-        else:
-            sensor_schema[vol.Optional(CONF_PEAK_ENTITY)] = _energy_sensor_selector()
-        if offpeak:
-            sensor_schema[vol.Optional(CONF_OFFPEAK_ENTITY, default=offpeak)] = _energy_sensor_selector()
-        else:
-            sensor_schema[vol.Optional(CONF_OFFPEAK_ENTITY)] = _energy_sensor_selector()
-
-        date_schema: dict = {}
-        if period_start:
-            date_schema[vol.Optional(CONF_PERIOD_START_DATE, default=period_start)] = selector.DateSelector()
-        else:
-            date_schema[vol.Optional(CONF_PERIOD_START_DATE)] = selector.DateSelector()
-
-        tariff_schema = {
-            vol.Required(CONF_VT_BLOCK1_RATE, default=get(CONF_VT_BLOCK1_RATE, DEFAULT_VT_BLOCK1_RATE)): _number(0, 50),
-            vol.Required(CONF_VT_BLOCK2_RATE, default=get(CONF_VT_BLOCK2_RATE, DEFAULT_VT_BLOCK2_RATE)): _number(0, 50),
-            vol.Required(CONF_VT_BLOCK3_RATE, default=get(CONF_VT_BLOCK3_RATE, DEFAULT_VT_BLOCK3_RATE)): _number(0, 50),
-            vol.Required(CONF_VT_BLOCK4_RATE, default=get(CONF_VT_BLOCK4_RATE, DEFAULT_VT_BLOCK4_RATE)): _number(0, 100),
-            vol.Required(CONF_NT_RATE, default=get(CONF_NT_RATE, DEFAULT_NT_RATE)): _number(0, 50),
-            vol.Required(CONF_TD_RATE, default=get(CONF_TD_RATE, DEFAULT_TD_RATE)): _number(0, 20),
-            vol.Required(CONF_NETWORK_ACCESS, default=get(CONF_NETWORK_ACCESS, DEFAULT_NETWORK_ACCESS)): _number(0, 5000, 0.01),
-            vol.Required(CONF_VAT_PERCENT, default=get(CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT)): _number(0, 50, 0.5),
-            vol.Required(CONF_MUNICIPAL_TAX, default=get(CONF_MUNICIPAL_TAX, DEFAULT_MUNICIPAL_TAX)): _number(0, 5000, 0.01),
-            vol.Optional(CONF_NOTIFY_ON_PERIOD_END, default=get(CONF_NOTIFY_ON_PERIOD_END, False)): bool,
-            vol.Optional(CONF_NOTIFY_SERVICE, default=get(CONF_NOTIFY_SERVICE, "notify.notify")): str,
-        }
-
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema({**sensor_schema, **date_schema, **tariff_schema}),
-        )
+        fields = dict(_billing_schema(cfg).schema)
+        for key in (CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY):
+            value = cfg.get(key)
+            fields[vol.Optional(key, default=value) if value else vol.Optional(key)] = _energy_sensor_selector()
+        for key, default, high in (
+            (CONF_VT_BLOCK1_RATE, DEFAULT_VT_BLOCK1_RATE, 50),
+            (CONF_VT_BLOCK2_RATE, DEFAULT_VT_BLOCK2_RATE, 50),
+            (CONF_VT_BLOCK3_RATE, DEFAULT_VT_BLOCK3_RATE, 50),
+            (CONF_VT_BLOCK4_RATE, DEFAULT_VT_BLOCK4_RATE, 100),
+            (CONF_NT_RATE, DEFAULT_NT_RATE, 50),
+            (CONF_TD_RATE, DEFAULT_TD_RATE, 20),
+            (CONF_NETWORK_ACCESS, DEFAULT_NETWORK_ACCESS, 5000),
+            (CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT, 100),
+            (CONF_MUNICIPAL_TAX, DEFAULT_MUNICIPAL_TAX, 5000),
+        ):
+            fields[vol.Required(key, default=cfg.get(key, default))] = _number(0, high)
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields), errors=errors)
