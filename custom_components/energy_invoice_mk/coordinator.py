@@ -93,7 +93,7 @@ from .const import (
 )
 
 from .billing import next_boundary, consumption, control_metrics
-from .advanced import CONSUMER_KEYS, daily_total, allocate
+from .advanced import CONSUMER_KEYS, daily_total, allocate, nonoverlapping_history, project_allocation
 from .history_recovery import statistic_at_boundary, historical_delta, overlaps, completed_periods
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
@@ -357,7 +357,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                        for a,e in zip(amounts, entities)]
         return amounts
 
-    async def _consumer_details(self, start, end, grid, bill):
+    async def _consumer_details(self, start, end, grid, bill, tariffs=None):
         entities = tuple(self._get_cfg(k) for k in CONSUMER_KEYS)
         if not any(entities):
             return {"status": "not_configured"}
@@ -366,8 +366,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         try:
             values = await self._daily_range(entities, start, end)
             result = allocate(grid, values[:2], values[2:],
-                              self._get_cfg("home_includes_ev", True), bill,
-                              self._get_tariff_params()[CONF_VAT_PERCENT])
+                              self._get_cfg("home_includes_ev", False), bill,
+                              (tariffs or self._get_tariff_params())[CONF_VAT_PERCENT])
             return {"status":"ok", **result}
         except (ValueError, TypeError, KeyError) as err:
             return {"status":"needs_attention", "error":str(err)}
@@ -418,40 +418,60 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
             if start < configured_date < active_start:
                 start = configured_date
         history = self._stored_data.setdefault(DATA_PERIOD_HISTORY, [])
+        valid_history, _ = nonoverlapping_history(history, active_start.isoformat())
         gaps = []
         for first, boundary in completed_periods(start, active_start, day, next_boundary):
             end = boundary - timedelta(days=1)
-            if any(overlaps(r, first, end) for r in history):
+            if any(overlaps(r, first, end) for r in valid_history):
                 continue
             try:
                 (vt, nt), source = await self._historical_consumption(first, boundary)
                 tariff = self._get_tariff_params()
                 days = (boundary - first).days
                 bill = calculate_evn_bill(vt, nt, billing_days=days, **tariff)
-                history.append({**bill, "period_start": first.isoformat(),
+                record = {**bill, "period_start": first.isoformat(),
                     "period_end": end.isoformat(), DATA_DAYS_IN_PERIOD: days,
                     "total_kwh": bill[DATA_TOTAL_CONSUMPTION], "vt_kwh": vt, "nt_kwh": nt,
                     "tariffs": tariff, "source": source, "estimated": True,
-                    "tariff_basis": "current_config_not_historical_verified"})
+                    "tariff_basis": "current_config_not_historical_verified"}
+                history.append(record)
+                valid_history.append(record)
             except (ValueError, TypeError, KeyError) as err:
                 gaps.append({"start": first.isoformat(), "end": end.isoformat(), "reason": str(err)})
-        history.sort(key=lambda r: (r.get("period_end", ""), r.get("period_start", "")))
+        history.sort(key=lambda r: (r.get("period_end", "") or "", r.get("period_start", "") or ""))
+        valid_history, _ = nonoverlapping_history(history, active_start.isoformat())
+        for record in valid_history:
+            if not all(self._get_cfg(k) for k in CONSUMER_KEYS):
+                break
+            if (record.get("consumer_breakdown") or {}).get("status") == "ok":
+                continue
+            if not record.get("tariffs"):
+                continue
+            try:
+                grid = (float(record["vt_kwh"]), float(record["nt_kwh"]))
+                record["consumer_breakdown"] = await self._consumer_details(
+                    date.fromisoformat(record["period_start"]), date.fromisoformat(record["period_end"]),
+                    grid, record, record["tariffs"])
+            except (ValueError, TypeError, KeyError):
+                continue
         self._stored_data["history_gaps"] = gaps
         # Previous bill must be immediately adjacent, not merely the latest available.
         previous_end = (active_start - timedelta(days=1)).isoformat()
-        previous = next((r for r in reversed(history) if r.get("period_end") == previous_end), None)
+        previous = next((r for r in reversed(valid_history) if r.get("period_end") == previous_end), None)
         self._stored_data[DATA_PREVIOUS_MONTH_COST] = previous.get("total_cost") if previous else None
         self._stored_data[DATA_PREVIOUS_MONTH_CONSUMPTION] = previous.get("total_kwh") if previous else None
         await self._save()
 
     def _history_attributes(self):
-        history = self._stored_data.get(DATA_PERIOD_HISTORY, [])
+        active = self._stored_data.get("active_period") or {}
+        history, excluded = nonoverlapping_history(self._stored_data.get(DATA_PERIOD_HISTORY, []), active.get("start", dt_util.now().date().isoformat()))
         return {
             "invoice_history": [
                 {k: r.get(k) for k in ("period_start", "period_end", "total_cost",
-                    "total_kwh", "vt_kwh", "nt_kwh", "source", "estimated", "tariff_basis")}
+                    "total_kwh", "vt_kwh", "nt_kwh", "source", "estimated", "tariff_basis", "consumer_breakdown")}
                 for r in history[-24:]],
             "history_gaps": self._stored_data.get("history_gaps", []),
+            "history_conflicts": [{k: r.get(k) for k in ("period_start","period_end","total_cost")} for r in excluded[-24:]],
             "recovered_period_count": sum(bool(r.get("source")) for r in history),
         }
 
@@ -527,11 +547,12 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                   DATA_DAYS_IN_PERIOD: days, "tariffs": tariff,
                   "total_kwh": bill[DATA_TOTAL_CONSUMPTION],
                   "vt_kwh": vt, "nt_kwh": nt}
+        record["consumer_breakdown"] = await self._consumer_details(start, boundary-timedelta(days=1), (vt,nt), bill, tariff)
         history = self._stored_data.setdefault(DATA_PERIOD_HISTORY, [])
-        if any(r.get("period_start") == record[DATA_PERIOD_START] and
-               r.get("period_end") == record[DATA_PERIOD_END] for r in history):
-            raise ValueError("Period already archived; reconcile before closing again")
-        history.append(record)
+        if not any(r.get("period_start") == record[DATA_PERIOD_START] and
+                   r.get("period_end") == record[DATA_PERIOD_END] and not r.get("estimated")
+                   for r in history):
+            history.append(record)
         self._stored_data[DATA_PREVIOUS_MONTH_COST] = bill[DATA_TOTAL_COST]
         self._stored_data[DATA_PREVIOUS_MONTH_CONSUMPTION] = bill[DATA_TOTAL_CONSUMPTION]
         active = {**active, "start": boundary.isoformat(),
@@ -601,7 +622,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 forecast = calculate_evn_bill(metrics["vt_forecast"], metrics["nt_forecast"],
                                               billing_days=planned, **tariff)
                 plan_bill = calculate_evn_bill(vt, nt, billing_days=planned, **tariff)
-                history = self._stored_data.get(DATA_PERIOD_HISTORY, [])
+                history, _ = nonoverlapping_history(self._stored_data.get(DATA_PERIOD_HISTORY, []), start.isoformat())
                 year = [r for r in history if str(r.get("period_start", "")).startswith(str(today.year))
                         and str(r.get("period_end", "")).startswith(str(today.year))
                         and str(r.get("period_end", "")) < start.isoformat()]
@@ -631,6 +652,12 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                     "_diag_snapshot_offpeak_kwh": active["opening"][1],
                     **tariff}
                 result["consumer_breakdown"] = await self._consumer_details(start, today, (vt, nt), bill)
+                try:
+                    result["consumer_forecast"] = project_allocation(
+                        (vt,nt), (metrics["vt_forecast"],metrics["nt_forecast"]),
+                        result["consumer_breakdown"], forecast, tariff[CONF_VAT_PERCENT])
+                except (ValueError, TypeError, KeyError):
+                    result["consumer_forecast"] = {"status":"needs_attention"}
                 result["daily_grid"] = self._daily_mode()
                 if self._daily_mode():
                     today_vt, today_nt = [self._daily_reading(e, today) for e in entities]

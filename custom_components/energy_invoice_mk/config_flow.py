@@ -55,12 +55,25 @@ def _energy_sensor_selector() -> selector.EntitySelector:
 def _advanced_fields(cfg):
     fields = {
         vol.Required("daily_grid", default=cfg.get("daily_grid", False)): bool,
-        vol.Required("home_includes_ev", default=cfg.get("home_includes_ev", True)): bool,
+        vol.Required("home_includes_ev", default=cfg.get("home_includes_ev", False)): bool,
     }
     for key in CONSUMER_KEYS:
         value = cfg.get(key)
         fields[vol.Optional(key, default=value) if value else vol.Optional(key)] = _energy_sensor_selector()
     return fields
+
+
+def _sensor_error(cfg):
+    grid = [cfg.get(CONF_PEAK_ENTITY), cfg.get(CONF_OFFPEAK_ENTITY)]
+    consumers = [cfg.get(k) for k in CONSUMER_KEYS]
+    selected = [v for v in grid + consumers if v]
+    if len(set(selected)) != len(selected):
+        return "duplicate_sensors"
+    if cfg.get("daily_grid") and not all(grid):
+        return "daily_grid_requires_pair"
+    if any(consumers) and not all(consumers):
+        return "consumer_requires_pairs"
+    return None
 
 
 def _number(min_val: float, max_val: float, step: float | str = "any") -> selector.NumberSelector:
@@ -117,12 +130,15 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             peak = user_input.get(CONF_PEAK_ENTITY) or None
             offpeak = user_input.get(CONF_OFFPEAK_ENTITY) or None
-            if peak or offpeak:
+            if _sensor_error(user_input):
+                errors["base"] = _sensor_error(user_input)
+            elif peak or offpeak:
                 self._data[CONF_PEAK_ENTITY] = peak
                 self._data[CONF_OFFPEAK_ENTITY] = offpeak
                 self._data.update({k: v for k,v in user_input.items() if k in (*CONSUMER_KEYS, 'daily_grid', 'home_includes_ev')})
                 return await self.async_step_tariffs()
-            errors["base"] = "no_sensor_selected"
+            else:
+                errors["base"] = "no_sensor_selected"
 
         return self.async_show_form(
             step_id="sensors",
@@ -130,7 +146,7 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 {
                     vol.Optional(CONF_PEAK_ENTITY): _energy_sensor_selector(),
                     vol.Optional(CONF_OFFPEAK_ENTITY): _energy_sensor_selector(),
-                    **_advanced_fields({}),
+                    **_advanced_fields({"daily_grid": True}),
                 }
             ),
             errors=errors,
@@ -228,6 +244,8 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
         if user_input is not None:
             if not _valid_dates(user_input):
                 errors["base"] = "invalid_dates"
+            elif _sensor_error(user_input):
+                errors["base"] = _sensor_error(user_input)
             elif not (user_input.get(CONF_PEAK_ENTITY) or user_input.get(CONF_OFFPEAK_ENTITY)):
                 errors["base"] = "no_sensor_selected"
             else:
@@ -236,6 +254,8 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
                 changed = any(user_input.get(k) != cfg.get(k) for k in keys)
                 manual = any(k in user_input for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK))
                 result = {**user_input}
+                for k in (CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, *CONSUMER_KEYS):
+                    result.setdefault(k, None)
                 if changed or manual or not active:
                     result[CONF_PERIOD_REVISION] = uuid4().hex
                 else:

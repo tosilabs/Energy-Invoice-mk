@@ -71,7 +71,10 @@
     },
     "error": {
       "no_sensor_selected": "Please select at least one energy sensor.",
-      "invalid_dates": "Invalid billing dates"
+      "invalid_dates": "Invalid billing dates",
+      "duplicate_sensors": "Select distinct energy sensors.",
+      "daily_grid_requires_pair": "Daily Grid requires both Peak and Offpeak.",
+      "consumer_requires_pairs": "Select both Home and both EV sensors, or leave all four empty."
     },
     "abort": {
       "already_configured": "This meter is already configured."
@@ -116,7 +119,10 @@
     },
     "error": {
       "invalid_dates": "Invalid billing dates",
-      "no_sensor_selected": "Select at least one meter"
+      "no_sensor_selected": "Select at least one meter",
+      "duplicate_sensors": "Select distinct energy sensors.",
+      "daily_grid_requires_pair": "Daily Grid requires both Peak and Offpeak.",
+      "consumer_requires_pairs": "Select both Home and both EV sensors, or leave all four empty."
     }
   },
   "entity": {

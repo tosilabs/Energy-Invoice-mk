@@ -105,7 +105,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     def _meter_changed(event):
         hass.async_create_task(coordinator.async_request_refresh())
 
-    entities = [e for e in coordinator._get_entity_ids() if e]
+    from .advanced import CONSUMER_KEYS
+    entities = list({e for e in (*coordinator._get_entity_ids(), *(coordinator._get_cfg(k) for k in CONSUMER_KEYS)) if e})
     if entities:
         entry.async_on_unload(async_track_state_change_event(hass, entities, _meter_changed))
 
