@@ -11,6 +11,8 @@ cards:
       # {{ states(e) }} MKD
       {{ state_attr(e,'period_start') }} — {{ state_attr(e,'period_end') }}
       Parashikimi: **{{ state_attr(e,'estimated_bill_mkd') }} MKD**
+
+      {{ state_attr(e,'days_remaining') }} ditë të mbetura
       {% else %}
       {{ state_attr(e,'billing_error') or 'Kontrollo sensorin.' }}
       {% endif %}
@@ -21,6 +23,12 @@ cards:
       {% if state_attr(e,'billing_status') == 'ok' %}
       # {{ state_attr(e,'vt_remaining') }} kWh
       Rezerva e periudhës
+
+      Maksimumi VT/ditë: {{ state_attr(e,'vt_daily_max') }} kWh
+
+      Buxheti me rezervë: {{ state_attr(e,'vt_daily_budget') }} kWh
+
+      Parashikimi VT: {{ state_attr(e,'vt_forecast') }} kWh
       Sot VT: **{{ state_attr(e,'today_vt') if state_attr(e,'today_vt') is not none else '—' }} kWh**
       Mbeten sot: **{{ state_attr(e,'today_vt_remaining') if state_attr(e,'today_vt_remaining') is not none else '—' }} kWh**
       {% else %}
@@ -53,6 +61,66 @@ cards:
       {% else %}
       {{ d.get('error') or 'Konfiguro sensorët Daily Home dhe EV.' }}
       {% endif %}
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      ## Blloqet tarifore B1–B4
+      {% if state_attr(e,'billing_status') == 'ok' %}
+      {% set elapsed = state_attr(e,'days_in_period')|int(0) %}
+      {% set planned = state_attr(e,'planned_days')|int(0) %}
+      **Fatura deri sot** · {{ elapsed }} ditë
+
+      | Blloku | kWh VT | MKD/kWh | MKD |
+      |---|---:|---:|---:|
+      {% for i in range(1,5) -%}
+      | B{{ i }} | {{ state_attr(e,'vt_block' ~ i ~ '_kwh') }} | {{ state_attr(e,'vt_rate_block' ~ i) }} | {{ state_attr(e,'vt_block' ~ i ~ '_cost_mkd') }} |
+      {% endfor -%}
+      | NT | {{ state_attr(e,'nt_kwh') }} | {{ state_attr(e,'nt_rate') }} | {{ state_attr(e,'nt_cost_mkd') }} |
+
+      **Kufijtë e periudhës së plotë** ({{ planned }} ditë): B1 {{ 7*planned }}, B2 {{ 21*planned }}, B3 {{ 35*planned }} kWh.
+      {% else %}{{ state_attr(e,'billing_error') or 'Pa të dhëna.' }}{% endif %}
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      ## Fatura e detajuar
+      {% if state_attr(e,'billing_status') == 'ok' %}
+      | Zëri | MKD |
+      |---|---:|
+      | Energjia VT | {{ state_attr(e,'vt_cost_mkd') }} |
+      | Energjia NT | {{ state_attr(e,'nt_cost_mkd') }} |
+      | Distribuimi | {{ state_attr(e,'td_cost_mkd') }} |
+      | Qasja në rrjet | {{ state_attr(e,'network_access_mkd') }} |
+      | Nëntotali | {{ state_attr(e,'subtotal_before_vat_mkd') }} |
+      | TVSH ({{ state_attr(e,'vat_percent') }}%) | {{ state_attr(e,'vat_18pct_mkd') }} |
+      | Taksa komunale | {{ state_attr(e,'municipal_tax_mkd') }} |
+      | **TOTALI** | **{{ states(e) }}** |
+
+      Mesatarja: {{ state_attr(e,'daily_average_mkd') }} MKD/ditë.
+      {% else %}—{% endif %}
+  - type: markdown
+    content: |
+      {% set e = 'sensor.fatos_total_bill_current_period' %}
+      {% set d = state_attr(e,'consumer_breakdown') or {} %}
+      {% set f = state_attr(e,'consumer_forecast') or {} %}
+      ## Home / EV — detajet e kostos
+      {% if state_attr(e,'billing_status') == 'ok' and d.get('status') == 'ok' %}
+      | Zëri | Home | EV |
+      |---|---:|---:|
+      | VT kWh | {{ d.home.vt_kwh }} | {{ d.ev.vt_kwh }} |
+      | NT kWh | {{ d.home.nt_kwh }} | {{ d.ev.nt_kwh }} |
+      | VT MKD | {{ d.home.vt_cost_mkd }} | {{ d.ev.vt_cost_mkd }} |
+      | NT MKD | {{ d.home.nt_cost_mkd }} | {{ d.ev.nt_cost_mkd }} |
+      | Rrjeti MKD | {{ d.home.distribution_mkd }} | {{ d.ev.distribution_mkd }} |
+      | TVSH MKD | {{ d.home.vat_mkd }} | {{ d.ev.vat_mkd }} |
+      | **TOTAL MKD** | **{{ d.home.cost_mkd }}** | **{{ d.ev.cost_mkd }}** |
+      | Parashikimi MKD | {{ f.home.cost_mkd if f.get('status') == 'ok' else '—' }} | {{ f.ev.cost_mkd if f.get('status') == 'ok' else '—' }} |
+
+      Të tjera: {{ d.unallocated.total_kwh }} kWh / {{ d.unallocated.cost_mkd }} MKD
+
+      Pagesat fikse: {{ d.fixed_mkd }} MKD · Diferenca e rrumbullakimit: {{ d.rounding_mkd }} MKD
+
+      Ndarje e vlerësuar sipas tarifave të Grid-it.
+      {% else %}{{ d.get('error') or 'Konfiguro Home dhe EV.' }}{% endif %}
   - type: button
     name: Konfigurimi
     icon: mdi:cog

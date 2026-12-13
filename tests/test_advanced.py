@@ -24,5 +24,20 @@ class AdvancedTest(unittest.TestCase):
             advanced.allocate((10,20),(10,20),(4,8),False,bill,0)
 
 
+    def test_exclusive_home_and_ev(self):
+        bill = dict(vt_cost=50, nt_cost=40, td_cost=30, network_access_cost=10, municipal_tax_amount=5, total_cost=135)
+        r = advanced.allocate((10,20),(6,12),(4,8),False,bill,0)
+        self.assertEqual(r["home"]["vt_cost_mkd"],30)
+        self.assertEqual(r["ev"]["distribution_mkd"],12)
+        self.assertEqual(r["rounding_mkd"],0)
+
+    def test_overlaps(self):
+        a = dict(period_start="2026-11-01",period_end="2026-11-30",estimated=True)
+        b = dict(period_start="2026-10-21",period_end="2026-11-20")
+        valid, excluded = advanced.nonoverlapping_history([a,b],"2026-11-21")
+        self.assertEqual(valid,[b])
+        self.assertEqual(excluded,[a])
+
+
 if __name__ == "__main__":
     unittest.main()
