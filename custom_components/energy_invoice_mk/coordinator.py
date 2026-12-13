@@ -93,6 +93,7 @@ from .const import (
 )
 
 from .billing import next_boundary, consumption, control_metrics
+from .history_recovery import statistic_at_boundary, historical_delta, overlaps, completed_periods
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
@@ -214,6 +215,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         self._stored_data = {}
         self._lock = asyncio.Lock()
         self._loaded = False
+        self._boundary_cache = {}
+        self._last_recovery = None
 
     def _get_cfg(self, key, default=None):
         return self.entry.options.get(key, self.entry.data.get(key, default))
@@ -267,7 +270,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
     def _scheduled_end(self, start):
         return next_boundary(start, int(self._get_cfg(CONF_BILLING_DAY, DEFAULT_BILLING_DAY))) - timedelta(days=1)
 
-    async def _get_historical_value(self, entity_id, target_date):
+    async def _get_raw_historical_value(self, entity_id, target_date):
         """Last recorded state at or before local midnight, never a later reading."""
         if not entity_id:
             return 0.0
@@ -288,6 +291,119 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
             _LOGGER.warning("Missing boundary reading for %s at %s: %s", entity_id, target_date, err)
             return None
 
+    async def _statistic_boundary(self, target_date):
+        """Fetch completed hourly state and reset-adjusted sum in kWh."""
+        entities = self._get_entity_ids()
+        key = (target_date, entities)
+        if key in self._boundary_cache:
+            return self._boundary_cache[key]
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.statistics import statistics_during_period
+        boundary = dt_util.as_utc(datetime.combine(
+            target_date, time.min, tzinfo=dt_util.get_default_time_zone()))
+        ids = {entity for entity in entities if entity}
+        try:
+            stats = await get_instance(self.hass).async_add_executor_job(
+                partial(statistics_during_period, self.hass,
+                        boundary - timedelta(hours=1), boundary, ids, "hour",
+                        {"energy": "kWh"}, {"state", "sum"}))
+            result = {e: statistic_at_boundary(stats.get(e, []), boundary.timestamp())
+                      for e in ids}
+            if all(value is not None for value in result.values()):
+                self._boundary_cache[key] = result
+            return result
+        except Exception as err:
+            _LOGGER.debug("Long-term statistics unavailable at %s: %s", target_date, err)
+            return {}
+
+    async def _get_historical_value(self, entity_id, target_date):
+        if not entity_id:
+            return 0.0
+        raw = await self._get_raw_historical_value(entity_id, target_date)
+        if raw is not None:
+            return raw
+        stat = (await self._statistic_boundary(target_date)).get(entity_id)
+        return stat["state"] if stat is not None else None
+
+    async def _historical_consumption(self, start, boundary):
+        first = await self._statistic_boundary(start)
+        last = await self._statistic_boundary(boundary)
+        amounts, sources = [], []
+        for entity in self._get_entity_ids():
+            if not entity:
+                amounts.append(0.0)
+                continue
+            a, b = first.get(entity), last.get(entity)
+            if a is not None and b is not None and a["sum"] is not None and b["sum"] is not None:
+                amounts.append(historical_delta(a, b))
+                sources.append("long_term_statistics")
+            else:
+                opening = await self._get_historical_value(entity, start)
+                closing = await self._get_historical_value(entity, boundary)
+                if opening is None or closing is None:
+                    raise ValueError("Missing historical boundaries")
+                amounts.append(consumption(closing, opening))
+                sources.append("meter_boundary_estimate")
+        return amounts, "+".join(sorted(set(sources)))
+
+    async def _recover_history(self, active_start):
+        """Idempotently recover completed cycles; gaps never block later cycles."""
+        today = dt_util.now().date()
+        key = (today, active_start, self._get_entity_ids(), self._get_cfg(CONF_BILLING_DAY, 1))
+        if self._last_recovery == key:
+            return
+        self._last_recovery = key
+        day = int(self._get_cfg(CONF_BILLING_DAY, 1))
+        # Recover up to 12 months, independent of the old integration start date.
+        # Keep the first period partial if the old configuration began mid-cycle.
+        start = active_start
+        for _ in range(12):
+            last_day = start.replace(day=1) - timedelta(days=1)
+            start = last_day.replace(day=min(day, last_day.day))
+        # For a mid-month current start, also consider the preceding cycle boundary.
+        configured = self._get_cfg(CONF_PERIOD_START_DATE)
+        if configured:
+            configured_date = date.fromisoformat(configured)
+            if start < configured_date < active_start:
+                start = configured_date
+        history = self._stored_data.setdefault(DATA_PERIOD_HISTORY, [])
+        gaps = []
+        for first, boundary in completed_periods(start, active_start, day, next_boundary):
+            end = boundary - timedelta(days=1)
+            if any(overlaps(r, first, end) for r in history):
+                continue
+            try:
+                (vt, nt), source = await self._historical_consumption(first, boundary)
+                tariff = self._get_tariff_params()
+                days = (boundary - first).days
+                bill = calculate_evn_bill(vt, nt, billing_days=days, **tariff)
+                history.append({**bill, "period_start": first.isoformat(),
+                    "period_end": end.isoformat(), DATA_DAYS_IN_PERIOD: days,
+                    "total_kwh": bill[DATA_TOTAL_CONSUMPTION], "vt_kwh": vt, "nt_kwh": nt,
+                    "tariffs": tariff, "source": source, "estimated": True,
+                    "tariff_basis": "current_config_not_historical_verified"})
+            except (ValueError, TypeError, KeyError) as err:
+                gaps.append({"start": first.isoformat(), "end": end.isoformat(), "reason": str(err)})
+        history.sort(key=lambda r: (r.get("period_end", ""), r.get("period_start", "")))
+        self._stored_data["history_gaps"] = gaps
+        # Previous bill must be immediately adjacent, not merely the latest available.
+        previous_end = (active_start - timedelta(days=1)).isoformat()
+        previous = next((r for r in reversed(history) if r.get("period_end") == previous_end), None)
+        self._stored_data[DATA_PREVIOUS_MONTH_COST] = previous.get("total_cost") if previous else None
+        self._stored_data[DATA_PREVIOUS_MONTH_CONSUMPTION] = previous.get("total_kwh") if previous else None
+        await self._save()
+
+    def _history_attributes(self):
+        history = self._stored_data.get(DATA_PERIOD_HISTORY, [])
+        return {
+            "invoice_history": [
+                {k: r.get(k) for k in ("period_start", "period_end", "total_cost",
+                    "total_kwh", "vt_kwh", "nt_kwh", "source", "estimated", "tariff_basis")}
+                for r in history[-24:]],
+            "history_gaps": self._stored_data.get("history_gaps", []),
+            "recovered_period_count": sum(bool(r.get("source")) for r in history),
+        }
+
     async def _boundary_values(self, start):
         peak, offpeak = self._get_entity_ids()
         values = [await self._get_historical_value(entity, start) for entity in (peak, offpeak)]
@@ -307,6 +423,13 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         if start > today or end < start or (end - start).days > 62:
             raise ValueError("Invalid billing dates; correct the current period in Settings")
         manual = [self._get_cfg(CONF_OPENING_PEAK), self._get_cfg(CONF_OPENING_OFFPEAK)]
+        # Migration: recover older cycles independently of current-period initialization.
+        # Never apply a months-old opening reading to the new month.
+        if not active and all(v is None for v in manual) and self._get_cfg(CONF_AUTO_RESET, True):
+            while today > end:
+                start = end + timedelta(days=1)
+                end = self._scheduled_end(start)
+            await self._recover_history(start)
         if any(v is not None for v in manual):
             opening = []
             for entity, supplied in zip(entities, manual):
@@ -376,6 +499,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
     def _status(self, message):
         # Retain previous display values, explicitly mark them stale; never substitute zero.
         return {**(self.data or self._stored_data.get("last_display", {})),
+                **self._history_attributes(),
                 "billing_status": "needs_attention", "billing_error": str(message),
                 "_diag_sensor_available": False}
 
@@ -401,6 +525,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 start, end = date.fromisoformat(active["start"]), date.fromisoformat(active["end"])
                 if today > end:
                     raise ValueError("Billing period ended; enable automatic reset or close it manually")
+                await self._recover_history(start)
                 for value, last in zip(current, active["last"]):
                     consumption(value, last)
                 vt, nt = [consumption(v, b) for v, b in zip(current, active["opening"])]
@@ -421,7 +546,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                         and str(r.get("period_end", "")).startswith(str(today.year))]
                 prev_cost = self._stored_data.get(DATA_PREVIOUS_MONTH_COST)
                 prev_kwh = self._stored_data.get(DATA_PREVIOUS_MONTH_CONSUMPTION)
-                result = {**bill, **metrics,
+                result = {**bill, **metrics, **self._history_attributes(),
                     DATA_PERIOD_START: start.isoformat(), DATA_PERIOD_END: end.isoformat(),
                     DATA_DAYS_IN_PERIOD: elapsed_days,
                     "billing_status": "ok", "billing_error": "",
@@ -474,12 +599,14 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         days = (end_date - start_date).days + 1
         if days > 62:
             raise ValueError("Use archived invoices for multi-period totals")
-        opening = await self._boundary_values(start_date)
-        closing = ([self._get_sensor_value(e) for e in self._get_entity_ids()] if end_date == today
-                   else await self._boundary_values(end_date + timedelta(days=1)))
-        if any(v is None for v in closing):
-            raise ValueError("Missing closing readings")
-        vt, nt = [consumption(v, b) for v, b in zip(closing, opening)]
+        if end_date < today:
+            (vt, nt), _ = await self._historical_consumption(start_date, end_date + timedelta(days=1))
+        else:
+            opening = await self._boundary_values(start_date)
+            closing = [self._get_sensor_value(e) for e in self._get_entity_ids()]
+            if any(v is None for v in closing):
+                raise ValueError("Missing closing readings")
+            vt, nt = [consumption(v, b) for v, b in zip(closing, opening)]
         bill = calculate_evn_bill(vt, nt, billing_days=days, **self._get_tariff_params())
         return {**bill, "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
                 "days": days, "peak_kwh": round(vt, 3), "offpeak_kwh": round(nt, 3),

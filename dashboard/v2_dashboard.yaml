@@ -1,0 +1,267 @@
+title: Energy Invoice MK
+views:
+  - title: Overview
+    path: evn-energy
+    icon: mdi:lightning-bolt
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              # Energy Invoice MK
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              {{ state_attr(e,'period_start') }} → {{ state_attr(e,'period_end') }}
+
+              # {{ states(e) | float | round(2) }} MKD
+              Fatura e vlerësuar nëse mbyllet sot.
+
+              **{{ states('sensor.fatos_estimated_monthly_bill') }} MKD** · Parashikimi
+
+              **{{ state_attr(e,'days_remaining') }} ditë** të mbetura
+              {% else %}
+              **⚠️ Kërkohet verifikim**
+
+              {{ state_attr(e,'billing_error') or 'Kontrollo integrimin dhe matësit.' }}
+              {% endif %}
+          - type: tile
+            entity: sensor.fatos_vt_consumption_current_period
+            name: VT · E shtrenjtë
+            icon: mdi:white-balance-sunny
+            color: amber
+          - type: tile
+            entity: sensor.fatos_nt_consumption_current_period
+            name: NT · E lirë
+            icon: mdi:weather-night
+            color: blue
+          - type: tile
+            entity: sensor.fatos_total_consumption_current_period
+            name: Konsumi total
+            icon: mdi:lightning-bolt
+          - type: tile
+            entity: sensor.fatos_daily_average_cost
+            name: Mesatarja ditore
+            icon: mdi:calendar-today
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Objektivi · Blloku 2
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              {% set v = state_attr(e,'vt_kwh') | float %}
+              {% set d = state_attr(e,'planned_days') | int %}
+              {% set l = 21*d %}
+              {% set used = [v/l*20,20] | min | int %}
+              # {{ [l-v,0] | max | round(1) }} kWh
+              Mbeten deri në bllokun 3
+
+              {% for i in range(20) %}{{ '🟩' if i < used and i < 7 else '🟨' if i < used else '⬛' }}{% endfor %}
+
+              **{{ v | round(1) }} / {{ l }} kWh** VT
+
+              | Buxheti | kWh VT/ditë |
+              |---|---:|
+              | Me rezervë | **{{ state_attr(e,'vt_daily_budget') }}** |
+              | Maksimumi | {{ state_attr(e,'vt_daily_max') }} |
+              | Parashikimi VT | {{ state_attr(e,'vt_forecast') }} kWh |
+
+              {% if state_attr(e,'target_block') != 2 %}
+              Shënim: buxheti ditor ndjek bllokun e synuar {{ state_attr(e,'target_block') }} në konfigurim.
+              {% endif %}
+              {% if state_attr(e,'vt_forecast') | float > l %}
+              **⚠️ Me ritmin aktual rrezikon të kalosh në B3.**
+              {% elif state_attr(e,'budget_status') == 'warning' %}
+              **⚠️ Afër rezervës së sigurisë.**
+              {% else %}
+              **Brenda kufirit të planifikuar B2.**
+              {% endif %}
+              {% else %}Nuk ka të dhëna të verifikuara.{% endif %}
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Blloqet e periudhës
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              {% set v = state_attr(e,'vt_kwh') | float %}
+              {% set d = state_attr(e,'planned_days') | int %}
+              | Blloku | Konsumi | Kufiri kumulativ |
+              |---|---:|---:|
+              | B1 | {{ [v,7*d] | min | round(1) }} | {{ 7*d }} |
+              | B2 | {{ [[v-7*d,0]|max,14*d]|min|round(1) }} | {{ 21*d }} |
+              | B3 | {{ [[v-21*d,0]|max,14*d]|min|round(1) }} | {{ 35*d }} |
+              | B4 | {{ [v-35*d,0]|max|round(1) }} | — |
+              Njësia: kWh VT. Kufijtë për {{ d }} ditë.
+              {% else %}—{% endif %}
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Balanca VT / NT
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              {% set v = state_attr(e,'vt_kwh') | float %}
+              {% set n = state_attr(e,'nt_kwh') | float %}
+              {% set total = v+n %}
+              {% if total > 0 %}
+              {% set pct = 100*v/total %}
+              {% set b = (pct/5)|round(0)|int %}
+              {% for i in range(20) %}{{ '🟨' if i < b else '🟦' }}{% endfor %}
+              | ☀️ VT | 🌙 NT |
+              |:---:|:---:|
+              | **{{ pct|round(1) }}%** | **{{ (100-pct)|round(1) }}%** |
+              | {{ v|round(1) }} kWh | {{ n|round(1) }} kWh |
+              Objektivi VT: {{ state_attr(e,'vt_share_target') }}%.
+              {% if pct > state_attr(e,'vt_share_target')|float %}
+              **VT është mbi objektivin personal.**
+              {% endif %}
+              {% else %}Nuk ka konsum ende.{% endif %}
+              {% else %}—{% endif %}
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Përbërja e faturës
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              | Zëri | MKD |
+              |---|---:|
+              | VT | {{ state_attr(e,'vt_cost_mkd') }} |
+              | NT | {{ state_attr(e,'nt_cost_mkd') }} |
+              | Rrjeti | {{ state_attr(e,'td_cost_mkd') }} |
+              | Qasje | {{ state_attr(e,'network_access_mkd') }} |
+              | TVSH | {{ state_attr(e,'vat_18pct_mkd') }} |
+              | Taksa | {{ state_attr(e,'municipal_tax_mkd') }} |
+              | **TOTALI** | **{{ states(e) }}** |
+              {% else %}—{% endif %}
+          - type: button
+            name: Konfigurimi
+            icon: mdi:tune
+            tap_action:
+              action: navigate
+              navigation_path: /config/integrations
+          - type: tile
+            entity: sensor.fatos_previous_billing_period_cost
+            name: Fatura e kaluar
+  - title: Historiku
+    path: evn-history
+    icon: mdi:receipt-text-clock
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              {% set rows = state_attr(e,'invoice_history') or [] %}
+              ## Faturat sipas periudhave
+              {% if rows %}
+              | Periudha | VT | NT | MKD |
+              |---|---:|---:|---:|
+              {% for r in rows|reverse %}
+              | {{ r.period_start }} – {{ r.period_end }}{{ '*' if r.estimated else '' }} | {{ r.vt_kwh if r.vt_kwh is not none else '—' }} | {{ r.nt_kwh if r.nt_kwh is not none else '—' }} | {{ r.total_cost if r.total_cost is not none else '—' }} |
+              {% endfor %}
+              *Rindërtuar nga historiku me tarifat e konfiguruara aktualisht; jo faturë zyrtare.*
+              {% else %}Nuk ka periudha të rikuperuara ende.{% endif %}
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Mbulimi i historikut
+              Periudha të rikuperuara: **{{ state_attr(e,'recovered_period_count') or 0 }}**
+              {% for r in state_attr(e,'history_gaps') or [] %}
+              - {{ r.start }} → {{ r.end }}: mungojnë të dhënat e mjaftueshme.
+              {% else %}Nuk janë raportuar boshllëqe.{% endfor %}
+      - type: grid
+        cards:
+          - type: tile
+            entity: sensor.fatos_this_year_cost
+            name: Kosto e regjistruar këtë vit
+          - type: tile
+            entity: sensor.fatos_this_year_consumption
+            name: Konsum i regjistruar këtë vit
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              Totalet përfshijnë vetëm periudhat e regjistruara. Historiku mund të jetë i pjesshëm.
+          - type: history-graph
+            title: Ecuria e konsumit të akumuluar
+            hours_to_show: 168
+            entities:
+              - entity: sensor.fatos_vt_consumption_current_period
+                name: VT
+              - entity: sensor.fatos_nt_consumption_current_period
+                name: NT
+  - title: Cilësimet
+    path: evn-settings
+    icon: mdi:cog
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Periudha e faturimit
+              | Parametri | Vlera |
+              |---|---:|
+              | Fillimi | {{ state_attr(e,'period_start') or '—' }} |
+              | Fundi | {{ state_attr(e,'period_end') or '—' }} |
+              | Resetimi | {{ state_attr(e,'next_reset') or '—' }} |
+              | Blloku objektiv | {{ state_attr(e,'target_block') or '—' }} |
+              | Objektivi VT | {{ state_attr(e,'vt_share_target') }}% |
+          - type: button
+            name: Ndrysho periudhën dhe tarifat
+            icon: mdi:cog
+            tap_action:
+              action: navigate
+              navigation_path: /config/integrations
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Tarifat aktuale
+              | Tarifa | MKD/kWh |
+              |---|---:|
+              | B1 | {{ state_attr(e,'vt_rate_block1') }} |
+              | B2 | {{ state_attr(e,'vt_rate_block2') }} |
+              | B3 | {{ state_attr(e,'vt_rate_block3') }} |
+              | B4 | {{ state_attr(e,'vt_rate_block4') }} |
+              | NT | {{ state_attr(e,'nt_rate') }} |
+              | Rrjeti | {{ state_attr(e,'td_rate') }} |
+              TVSH: {{ state_attr(e,'vat_percent') }}%
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Diagnostikimi
+              **{{ state_attr(e,'billing_status') or 'unknown' }}**
+
+              {{ state_attr(e,'billing_error') or '' }}
+
+              Përditësimi: {{ state_attr(e,'last_updated') or '—' }}
+
+              VT: {{ state_attr(e,'diag_peak_entity') or '—' }}
+
+              NT: {{ state_attr(e,'diag_offpeak_entity') or '—' }}
