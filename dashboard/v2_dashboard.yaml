@@ -20,7 +20,7 @@ views:
               # {{ states(e) | float | round(2) }} MKD
               Fatura e vlerësuar nëse mbyllet sot.
 
-              **{{ states('sensor.fatos_estimated_monthly_bill') }} MKD** · Parashikimi
+              **{{ state_attr(e,'estimated_bill_mkd') if state_attr(e,'estimated_bill_mkd') is not none else '—' }} MKD** · Parashikimi
 
               **{{ state_attr(e,'days_remaining') }} ditë** të mbetura
               {% else %}
@@ -28,24 +28,21 @@ views:
 
               {{ state_attr(e,'billing_error') or 'Kontrollo integrimin dhe matësit.' }}
               {% endif %}
-          - type: tile
-            entity: sensor.fatos_vt_consumption_current_period
-            name: VT · E shtrenjtë
-            icon: mdi:white-balance-sunny
-            color: amber
-          - type: tile
-            entity: sensor.fatos_nt_consumption_current_period
-            name: NT · E lirë
-            icon: mdi:weather-night
-            color: blue
-          - type: tile
-            entity: sensor.fatos_total_consumption_current_period
-            name: Konsumi total
-            icon: mdi:lightning-bolt
-          - type: tile
-            entity: sensor.fatos_daily_average_cost
-            name: Mesatarja ditore
-            icon: mdi:calendar-today
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Konsumi aktual
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              | ☀️ VT | 🌙 NT |
+              |:---:|:---:|
+              | **{{ state_attr(e,'vt_kwh') }} kWh** | **{{ state_attr(e,'nt_kwh') }} kWh** |
+              
+              **{{ state_attr(e,'total_kwh') }} kWh** · Gjithsej
+
+              **{{ state_attr(e,'daily_average_mkd') }} MKD/ditë** · Mesatarja
+              {% else %}—{% endif %}
       - type: grid
         cards:
           - type: markdown
@@ -149,9 +146,12 @@ views:
             tap_action:
               action: navigate
               navigation_path: /config/integrations
-          - type: tile
-            entity: sensor.fatos_previous_billing_period_cost
-            name: Fatura e kaluar
+          - type: markdown
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              **Fatura e kaluar**
+
+              {{ state_attr(e,'previous_period_cost_mkd') if state_attr(e,'previous_period_cost_mkd') is not none else '—' }} MKD
   - title: Historiku
     path: evn-history
     icon: mdi:receipt-text-clock
@@ -187,25 +187,28 @@ views:
               {% else %}Nuk janë raportuar boshllëqe.{% endfor %}
       - type: grid
         cards:
-          - type: tile
-            entity: sensor.fatos_this_year_cost
-            name: Kosto e regjistruar këtë vit
-          - type: tile
-            entity: sensor.fatos_this_year_consumption
-            name: Konsum i regjistruar këtë vit
+          - type: markdown
+            grid_options:
+              columns: full
+            content: |
+              {% set e = 'sensor.fatos_total_bill_current_period' %}
+              ## Totali i regjistruar këtë vit
+              {% if state_attr(e,'billing_status') == 'ok' %}
+              | Kosto | Konsum |
+              |---:|---:|
+              | {{ state_attr(e,'year_cost_mkd') if state_attr(e,'year_cost_mkd') is not none else '—' }} MKD | {{ state_attr(e,'year_kwh') if state_attr(e,'year_kwh') is not none else '—' }} kWh |
+              {% else %}—{% endif %}
           - type: markdown
             grid_options:
               columns: full
             content: |
               Totalet përfshijnë vetëm periudhat e regjistruara. Historiku mund të jetë i pjesshëm.
           - type: history-graph
-            title: Ecuria e konsumit të akumuluar
+            title: Ecuria e faturës së vlerësuar (jo konsum ditor)
             hours_to_show: 168
             entities:
-              - entity: sensor.fatos_vt_consumption_current_period
-                name: VT
-              - entity: sensor.fatos_nt_consumption_current_period
-                name: NT
+              - entity: sensor.fatos_total_bill_current_period
+                name: Fatura
   - title: Cilësimet
     path: evn-settings
     icon: mdi:cog
