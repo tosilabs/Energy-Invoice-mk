@@ -17,14 +17,20 @@
       },
       "sensors": {
         "title": "Energy Sensors",
-        "description": "Select the **accumulative (lifetime) kWh sensors** — sensors that count upward and never reset. Do NOT use utility_meter monthly sensors.",
+        "description": "Choose cumulative Grid sensors or enable daily mode for midnight-reset Utility Meters. Home/EV daily sensors are optional; select all four for cost allocation. Opening readings apply only to cumulative mode.",
         "data": {
-          "peak_entity": "Peak (VT / High Tariff) accumulative sensor",
-          "offpeak_entity": "Off-peak (NT / Low Tariff) accumulative sensor"
+          "peak_entity": "Grid Peak (VT)",
+          "offpeak_entity": "Grid Offpeak (NT)",
+          "daily_grid": "Grid sensors reset daily at midnight",
+          "home_peak": "Home daily Peak (VT)",
+          "home_offpeak": "Home daily Offpeak (NT)",
+          "ev_peak": "EV Charger daily Peak (VT)",
+          "ev_offpeak": "EV Charger daily Offpeak (NT)",
+          "home_includes_ev": "Home meter includes EV Charger"
         },
         "data_description": {
-          "peak_entity": "Lifetime kWh counter for high-tariff hours — never resets",
-          "offpeak_entity": "Lifetime kWh counter for low-tariff hours — never resets. Leave empty for single-tariff meters."
+          "peak_entity": "Grid high-tariff energy sensor",
+          "offpeak_entity": "Grid low-tariff energy sensor"
         }
       },
       "tariffs": {
@@ -75,10 +81,10 @@
     "step": {
       "init": {
         "title": "Update Settings",
-        "description": "Set billing dates and optional opening readings. Historical boundaries must be available or supplied manually.",
+        "description": "Choose cumulative Grid sensors or enable daily mode for midnight-reset Utility Meters. Home/EV daily sensors are optional; select all four for cost allocation. Opening readings apply only to cumulative mode.",
         "data": {
-          "peak_entity": "Peak (VT) accumulative sensor",
-          "offpeak_entity": "Off-peak (NT) accumulative sensor",
+          "peak_entity": "Grid Peak (VT)",
+          "offpeak_entity": "Grid Offpeak (NT)",
           "period_start_date": "Current billing period start date",
           "vt_block1_rate": "VT Block 1 rate (0-210 kWh) MKD/kWh",
           "vt_block2_rate": "VT Block 2 rate (211-630 kWh) MKD/kWh",
@@ -98,7 +104,13 @@
           "vt_share_target": "Preferred VT share (%)",
           "target_block": "Target maximum block (1 or 2)",
           "opening_peak": "Opening VT reading (kWh, optional correction)",
-          "opening_offpeak": "Opening NT reading (kWh, optional correction)"
+          "opening_offpeak": "Opening NT reading (kWh, optional correction)",
+          "daily_grid": "Grid sensors reset daily at midnight",
+          "home_peak": "Home daily Peak (VT)",
+          "home_offpeak": "Home daily Offpeak (NT)",
+          "ev_peak": "EV Charger daily Peak (VT)",
+          "ev_offpeak": "EV Charger daily Offpeak (NT)",
+          "home_includes_ev": "Home meter includes EV Charger"
         }
       }
     },

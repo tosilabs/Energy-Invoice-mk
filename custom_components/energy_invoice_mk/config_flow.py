@@ -5,6 +5,7 @@ import voluptuous as vol
 from datetime import date, timedelta
 from uuid import uuid4
 from .billing import next_boundary
+from .advanced import CONSUMER_KEYS
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
@@ -49,6 +50,17 @@ def _energy_sensor_selector() -> selector.EntitySelector:
     return selector.EntitySelector(
         selector.EntitySelectorConfig(domain="sensor")
     )
+
+
+def _advanced_fields(cfg):
+    fields = {
+        vol.Required("daily_grid", default=cfg.get("daily_grid", False)): bool,
+        vol.Required("home_includes_ev", default=cfg.get("home_includes_ev", True)): bool,
+    }
+    for key in CONSUMER_KEYS:
+        value = cfg.get(key)
+        fields[vol.Optional(key, default=value) if value else vol.Optional(key)] = _energy_sensor_selector()
+    return fields
 
 
 def _number(min_val: float, max_val: float, step: float | str = "any") -> selector.NumberSelector:
@@ -108,6 +120,7 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if peak or offpeak:
                 self._data[CONF_PEAK_ENTITY] = peak
                 self._data[CONF_OFFPEAK_ENTITY] = offpeak
+                self._data.update({k: v for k,v in user_input.items() if k in (*CONSUMER_KEYS, 'daily_grid', 'home_includes_ev')})
                 return await self.async_step_tariffs()
             errors["base"] = "no_sensor_selected"
 
@@ -117,6 +130,7 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 {
                     vol.Optional(CONF_PEAK_ENTITY): _energy_sensor_selector(),
                     vol.Optional(CONF_OFFPEAK_ENTITY): _energy_sensor_selector(),
+                    **_advanced_fields({}),
                 }
             ),
             errors=errors,
@@ -218,7 +232,7 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
                 errors["base"] = "no_sensor_selected"
             else:
                 keys = (CONF_PERIOD_START_DATE, CONF_PERIOD_END_DATE, CONF_BILLING_DAY,
-                        CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY)
+                        CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, 'daily_grid')
                 changed = any(user_input.get(k) != cfg.get(k) for k in keys)
                 manual = any(k in user_input for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK))
                 result = {**user_input}
@@ -235,6 +249,7 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
                 return self.async_create_entry(title="", data=result)
 
         fields = dict(_billing_schema(cfg).schema)
+        fields.update(_advanced_fields(cfg))
         for key in (CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY):
             value = cfg.get(key)
             fields[vol.Optional(key, default=value) if value else vol.Optional(key)] = _energy_sensor_selector()
