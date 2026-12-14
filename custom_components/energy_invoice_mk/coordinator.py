@@ -6,7 +6,7 @@ import logging
 import math
 from functools import partial
 import os
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -337,11 +337,11 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
             return 0.0
         state = self.hass.states.get(entity)
         if state is None:
-            raise ValueError("Daily meter unavailable")
+            raise ValueError(f"Daily meter unavailable: {entity}")
         reset = state.attributes.get("last_reset")
         if reset:
             parsed = reset if isinstance(reset, datetime) else dt_util.parse_datetime(str(reset))
-            if parsed is None or dt_util.as_local(parsed).date() != today:
+            if parsed is None or dt_util.as_local(parsed).date() != today or dt_util.as_local(parsed).hour != 0:
                 raise ValueError(f"Daily meter has not reset today: {entity}")
         return self._value(state)
 
@@ -429,7 +429,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 by_day = {}
                 for row in stats.get(entity, []):
                     try:
-                        day = dt_util.as_local(datetime.fromtimestamp(timestamp(row["end"])-0.001, tz=dt_util.UTC)).date()
+                        day = dt_util.as_local(datetime.fromtimestamp(timestamp(row["end"])-0.001, tz=timezone.utc)).date()
                         by_day.setdefault(day, []).append(row)
                     except (ValueError, TypeError, KeyError, OverflowError):
                         continue
@@ -768,7 +768,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                         if start.year == today.year else None,
                     DATA_LAST_30_DAYS_COST: None, DATA_LAST_30_DAYS_CONSUMPTION: None,
                     "history_coverage": "archived periods only; may be incomplete",
-                    "daily_history_source": ("daily_last_period + daily_hourly_state_estimate"
+                    "daily_history_source": ("daily meter; hourly state fallback is an estimate"
                                              if self._daily_mode() else "cumulative"),
                     "last_updated": now.isoformat(),
                     "_diag_sensor_available": True,
