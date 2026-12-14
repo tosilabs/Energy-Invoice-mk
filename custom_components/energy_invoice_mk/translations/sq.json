@@ -44,12 +44,11 @@
       },
       "billing": {
         "title": "Periudha e faturimit dhe njoftime",
-        "description": "Vendos datat e faturimit. Për periudhat e kaluara përdoren leximet historike ose leximet fillestare që jep ti.",
+        "description": "Vendos datat e faturimit. Për periudhat e kaluara përdoren leximet historike ose leximet fillestare që jep ti. Zgjidh datën e fillimit dhe orarin. Hapi pasues propozon automatikisht datën e përfundimit, të cilën mund ta ndryshosh.",
         "data": {
           "period_start_date": "Data e fillimit të periudhës aktuale",
           "notify_on_period_end": "Dërgo njoftim kur ndryshon periudha",
           "notify_service": "Shërbimi i njoftimeve (p.sh. notify.mobile_app)",
-          "period_end_date": "Fundi i periudhës (opsional)",
           "billing_day": "Dita mujore e resetimit (fillimi i periudhës së re)",
           "auto_reset": "Resetim automatik",
           "target_percent": "Objektivi i sigurisë VT (%)",
@@ -60,6 +59,13 @@
         },
         "data_description": {
           "period_start_date": "Dita e parë e periudhës në faturën tuaj të fundit EVN"
+        }
+      },
+      "billing_end": {
+        "title": "Konfirmo datën e përfundimit",
+        "description": "Fillimi: {start}. Fundi automatik: {automatic_end}. Data e përfundimit përfshin ditën e fundit të periudhës. Mund ta ndryshosh sipas faturës EVN. Periudhat e ardhshme ndjekin orarin e zgjedhur.",
+        "data": {
+          "period_end_date": "Data e përfundimit (e ndryshueshme, përfshirëse)"
         }
       }
     },
@@ -75,7 +81,7 @@
     "step": {
       "init": {
         "title": "Përditëso cilësimet",
-        "description": "Vendos datat e faturimit. Për periudhat e kaluara përdoren leximet historike ose leximet fillestare që jep ti.",
+        "description": "Vendos datat e faturimit. Për periudhat e kaluara përdoren leximet historike ose leximet fillestare që jep ti. Zgjidh datën e fillimit dhe orarin. Hapi pasues propozon automatikisht datën e përfundimit, të cilën mund ta ndryshosh.",
         "data": {
           "peak_entity": "Sensori akumulativ VT",
           "offpeak_entity": "Sensori akumulativ NT",
@@ -91,7 +97,6 @@
           "municipal_tax": "Taksa komunale MKD/muaj",
           "notify_on_period_end": "Dërgo njoftim kur ndryshon periudha",
           "notify_service": "Shërbimi i njoftimeve",
-          "period_end_date": "Fundi i periudhës (opsional)",
           "billing_day": "Dita mujore e resetimit (fillimi i periudhës së re)",
           "auto_reset": "Resetim automatik",
           "target_percent": "Objektivi i sigurisë VT (%)",
@@ -99,6 +104,13 @@
           "target_block": "Blloku maksimal i synuar (1 ose 2)",
           "opening_peak": "Leximi fillestar VT (kWh, korrigjim opsional)",
           "opening_offpeak": "Leximi fillestar NT (kWh, korrigjim opsional)"
+        }
+      },
+      "billing_end": {
+        "title": "Konfirmo datën e përfundimit",
+        "description": "Fillimi: {start}. Fundi automatik: {automatic_end}. Data e përfundimit përfshin ditën e fundit të periudhës. Mund ta ndryshosh sipas faturës EVN. Periudhat e ardhshme ndjekin orarin e zgjedhur.",
+        "data": {
+          "period_end_date": "Data e përfundimit (e ndryshueshme, përfshirëse)"
         }
       }
     },

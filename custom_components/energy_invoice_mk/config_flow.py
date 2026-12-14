@@ -5,6 +5,7 @@ import voluptuous as vol
 from datetime import date, timedelta
 from uuid import uuid4
 from .billing import scheduled_boundary
+from .period_settings import suggested_end
 from .advanced import CONSUMER_KEYS
 from .grid_migration import ORIGINAL_GRID
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
@@ -12,6 +13,7 @@ from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers import selector
 
 from .const import (
@@ -178,23 +180,29 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_billing(self, user_input=None):
-        """Step 4: Billing period start date + optional notifications.
-
-        Also captures the current snapshot from the selected sensors so that
-        consumption is calculated from this moment forward.
-        """
+        """Choose the start; calculate the end in the next form."""
         if user_input is not None:
             self._data.update(user_input)
-
-            # Opening readings are resolved at the actual billing boundary.
+            self._data.pop(CONF_PERIOD_END_DATE, None)
             if not _valid_dates(self._data):
                 return self.async_show_form(step_id="billing", data_schema=_billing_schema(self._data),
                                             errors={"base": "invalid_dates"})
-            self._data[CONF_PERIOD_REVISION] = uuid4().hex
-            name = self._data.get(CONF_CONSUMER_NAME, "Energy Invoice MK")
-            return self.async_create_entry(title=name, data=self._data)
+            return await self.async_step_billing_end()
 
         return self.async_show_form(step_id="billing", data_schema=_billing_schema({}))
+
+    async def async_step_billing_end(self, user_input=None):
+        end = suggested_end(self._data)
+        if user_input is not None:
+            selected = user_input.get(CONF_PERIOD_END_DATE, end)
+            result = {**self._data, CONF_PERIOD_END_DATE: selected}
+            if _valid_dates(result):
+                result[CONF_PERIOD_REVISION] = uuid4().hex
+                return self.async_create_entry(title=result.get(CONF_CONSUMER_NAME, "Energy Invoice MK"), data=result)
+            return self.async_show_form(step_id="billing_end", data_schema=_end_schema(selected),
+                                        errors={"base": "invalid_dates"}, description_placeholders=_date_description(self._data))
+        return self.async_show_form(step_id="billing_end", data_schema=_end_schema(end),
+                                    description_placeholders=_date_description(self._data))
 
     @staticmethod
     @callback
@@ -208,14 +216,14 @@ def _valid_dates(values):
         end = date.fromisoformat(values[CONF_PERIOD_END_DATE]) if values.get(CONF_PERIOD_END_DATE) else (
             scheduled_boundary(start, int(values.get(CONF_BILLING_DAY, 1)),
                                values.get('standard_30_days', True)) - timedelta(days=1))
-        return start <= date.today() and 0 <= (end - start).days <= 62
+        return start <= dt_util.now().date() and 0 <= (end - start).days <= 62
     except (ValueError, KeyError, TypeError):
         return False
 
 
 def _billing_schema(values):
     schema = {
-        vol.Required(CONF_PERIOD_START_DATE, default=values.get(CONF_PERIOD_START_DATE, date.today().isoformat())): selector.DateSelector(),
+        vol.Required(CONF_PERIOD_START_DATE, default=values.get(CONF_PERIOD_START_DATE, dt_util.now().date().isoformat())): selector.DateSelector(),
         vol.Required('standard_30_days', default=values.get('standard_30_days', True)): bool,
         vol.Required(CONF_BILLING_DAY, default=values.get(CONF_BILLING_DAY, 1)): _number(1, 31, 1),
         vol.Required(CONF_AUTO_RESET, default=values.get(CONF_AUTO_RESET, True)): bool,
@@ -227,15 +235,24 @@ def _billing_schema(values):
         vol.Optional(CONF_NOTIFY_ON_PERIOD_END, default=values.get(CONF_NOTIFY_ON_PERIOD_END, False)): bool,
         vol.Optional(CONF_NOTIFY_SERVICE, default=values.get(CONF_NOTIFY_SERVICE, "notify.notify")): str,
     }
-    end = values.get(CONF_PERIOD_END_DATE)
-    schema[vol.Optional(CONF_PERIOD_END_DATE, default=end) if end else vol.Optional(CONF_PERIOD_END_DATE)] = selector.DateSelector()
     return vol.Schema(schema)
+
+
+def _end_schema(end):
+    return vol.Schema({vol.Required(CONF_PERIOD_END_DATE, default=end): selector.DateSelector()})
+
+
+def _date_description(values):
+    return {"start": values[CONF_PERIOD_START_DATE], "automatic_end": suggested_end(values)}
 
 
 class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
     """Editable tariffs, dates, targets and opening readings."""
     def __init__(self, config_entry):
         self._entry = config_entry
+        self._pending = None
+        self._previous = None
+        self._active = None
 
     async def async_step_init(self, user_input=None):
         cfg = {**self._entry.data, **self._entry.options}
@@ -246,6 +263,8 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
             cfg[CONF_PERIOD_END_DATE] = active["end"]
         errors = {}
         if user_input is not None:
+            user_input = dict(user_input)
+            user_input.pop(CONF_PERIOD_END_DATE, None)
             if not _valid_dates(user_input):
                 errors["base"] = "invalid_dates"
             elif _sensor_error(user_input):
@@ -253,25 +272,10 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
             elif not (user_input.get(CONF_PEAK_ENTITY) or user_input.get(CONF_OFFPEAK_ENTITY)):
                 errors["base"] = "no_sensor_selected"
             else:
-                keys = (CONF_PERIOD_START_DATE, CONF_PERIOD_END_DATE, CONF_BILLING_DAY,
-                        CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, 'daily_grid', 'standard_30_days')
-                changed = any(user_input.get(k) != cfg.get(k) for k in keys)
-                manual = any(k in user_input for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK))
-                result = {**user_input}
-                result.setdefault(CONF_PERIOD_END_DATE, None)
-                for k in (CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, *CONSUMER_KEYS):
-                    result.setdefault(k, None)
-                if changed or manual or not active:
-                    result[CONF_PERIOD_REVISION] = uuid4().hex
-                else:
-                    result[CONF_PERIOD_REVISION] = cfg.get(CONF_PERIOD_REVISION, "legacy")
-                # Opening inputs are one-time corrections; keep only for the revision
-                # that needs them, not for future unrelated changes.
-                if not (changed or manual):
-                    for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK):
-                        if k in self._entry.options:
-                            result[k] = self._entry.options[k]
-                return self.async_create_entry(title="", data=result)
+                self._pending = user_input
+                self._previous = cfg
+                self._active = active
+                return await self.async_step_billing_end()
 
         fields = dict(_billing_schema(cfg).schema)
         fields.update(_advanced_fields(cfg))
@@ -291,3 +295,39 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
         ):
             fields[vol.Required(key, default=cfg.get(key, default))] = _number(0, high)
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields), errors=errors)
+
+
+    async def async_step_billing_end(self, user_input=None):
+        """Show the proposed inclusive end, editable for the actual EVN bill."""
+        if self._pending is None:
+            return await self.async_step_init()
+        cfg = self._previous
+        end = suggested_end(self._pending, cfg)
+        errors = {}
+        if user_input is not None:
+            end = user_input.get(CONF_PERIOD_END_DATE, end)
+            result = {**self._pending, CONF_PERIOD_END_DATE: end}
+            if not _valid_dates(result):
+                errors["base"] = "invalid_dates"
+            else:
+                for k in (CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, *CONSUMER_KEYS):
+                    result.setdefault(k, None)
+                source_keys = (CONF_PERIOD_START_DATE, CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, "daily_grid")
+                source_changed = any(result.get(k) != cfg.get(k) for k in source_keys)
+                schedule_keys = (CONF_PERIOD_END_DATE, CONF_BILLING_DAY, "standard_30_days")
+                schedule_changed = any(result.get(k) != cfg.get(k) for k in schedule_keys)
+                manual = any(k in result for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK))
+                if source_changed or schedule_changed or manual or not self._active:
+                    result[CONF_PERIOD_REVISION] = uuid4().hex
+                else:
+                    result[CONF_PERIOD_REVISION] = cfg.get(CONF_PERIOD_REVISION, "legacy")
+                # Prevent stale opening readings from entry.data from applying to
+                # a different period or meter. Preserve verified openings if only
+                # the current period end or unrelated settings are edited.
+                for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK):
+                    if k not in result:
+                        result[k] = (None if source_changed or manual or schedule_changed
+                                     else cfg.get(k))
+                return self.async_create_entry(title="", data=result)
+        return self.async_show_form(step_id="billing_end", data_schema=_end_schema(end),
+                                    errors=errors, description_placeholders=_date_description(self._pending))

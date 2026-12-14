@@ -50,12 +50,11 @@
       },
       "billing": {
         "title": "Billing Period & Notifications",
-        "description": "Set billing dates and optional opening readings. Historical boundaries must be available or supplied manually. Standard cycles last 30 days. An explicit end date overrides the current cycle only; later cycles use 30 days unless disabled.",
+        "description": "Set billing dates and optional opening readings. Historical boundaries must be available or supplied manually. Standard cycles last 30 days. An explicit end date overrides the current cycle only; later cycles use 30 days unless disabled. Choose the start date and schedule. The next step automatically proposes an editable end date.",
         "data": {
           "period_start_date": "Current billing period start date",
           "notify_on_period_end": "Send notification when period changes",
           "notify_service": "Notification service (e.g. notify.mobile_app)",
-          "period_end_date": "Billing end date (manual override, inclusive)",
           "billing_day": "Fixed monthly reset day (ignored in 30-day mode)",
           "auto_reset": "Automatic rollover",
           "target_percent": "VT limit safety target (%)",
@@ -67,6 +66,13 @@
         },
         "data_description": {
           "period_start_date": "First day of the period shown on your latest EVN invoice"
+        }
+      },
+      "billing_end": {
+        "title": "Confirm billing end date",
+        "description": "Start: {start}. Automatic end: {automatic_end}. The proposed end includes the last day of the cycle. You can adjust it to match your EVN invoice. Later cycles use the selected schedule.",
+        "data": {
+          "period_end_date": "Billing end date (editable, inclusive)"
         }
       }
     },
@@ -85,7 +91,7 @@
     "step": {
       "init": {
         "title": "Update Settings",
-        "description": "Choose cumulative Grid sensors or enable daily mode for midnight-reset Utility Meters. Home/EV daily sensors are optional; select all four for cost allocation. Opening readings apply only to cumulative mode. Standard cycles last 30 days. An explicit end date overrides the current cycle only; later cycles use 30 days unless disabled.",
+        "description": "Choose cumulative Grid sensors or enable daily mode for midnight-reset Utility Meters. Home/EV daily sensors are optional; select all four for cost allocation. Opening readings apply only to cumulative mode. Standard cycles last 30 days. An explicit end date overrides the current cycle only; later cycles use 30 days unless disabled. Choose the start date and schedule. The next step automatically proposes an editable end date.",
         "data": {
           "peak_entity": "Grid Peak (VT)",
           "offpeak_entity": "Grid Offpeak (NT)",
@@ -101,7 +107,6 @@
           "municipal_tax": "Municipal tax MKD/month",
           "notify_on_period_end": "Send notification when period changes",
           "notify_service": "Notification service",
-          "period_end_date": "Billing end date (manual override, inclusive)",
           "billing_day": "Fixed monthly reset day (ignored in 30-day mode)",
           "auto_reset": "Automatic rollover",
           "target_percent": "VT limit safety target (%)",
@@ -116,6 +121,13 @@
           "ev_offpeak": "EV Charger daily Offpeak (NT)",
           "home_includes_ev": "Home meter includes EV Charger",
           "standard_30_days": "Standard 30-day billing cycles"
+        }
+      },
+      "billing_end": {
+        "title": "Confirm billing end date",
+        "description": "Start: {start}. Automatic end: {automatic_end}. The proposed end includes the last day of the cycle. You can adjust it to match your EVN invoice. Later cycles use the selected schedule.",
+        "data": {
+          "period_end_date": "Billing end date (editable, inclusive)"
         }
       }
     },

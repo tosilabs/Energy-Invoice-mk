@@ -1,0 +1,3 @@
+# Beta 13 — editable automatic end date
+
+Setup and Options now use a second standard Home Assistant form. Select the start and schedule, then confirm or edit the prefilled inclusive end date. Standard mode proposes start + 29 days. Existing active end dates are preserved unless the start or schedule changes or the user edits the proposed end. Future periods continue the existing automatic rollover. No changes to coordinator, billing formulas, Grid/Home/EV sensors, dashboard, or stored history. Test cases for the date suggestion helper included. Full Home Assistant form/runtime verification remains necessary.

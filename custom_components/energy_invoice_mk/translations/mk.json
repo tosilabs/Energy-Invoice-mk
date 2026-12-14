@@ -44,12 +44,11 @@
       },
       "billing": {
         "title": "Period na naplatuvanje i notifikacii",
-        "description": "Поставете датуми и почетни состојби.",
+        "description": "Поставете датуми и почетни состојби. Изберете почетен датум и распоред. Следниот чекор автоматски предлага краен датум што може да се измени.",
         "data": {
           "period_start_date": "Pochetna data na tekoven period",
           "notify_on_period_end": "Isprati notifikacija pri promena na periоd",
           "notify_service": "Servis za notifikacii (pr. notify.mobile_app)",
-          "period_end_date": "Крај на период (опционално)",
           "billing_day": "Ден за почеток на нов период",
           "auto_reset": "Автоматско затворање",
           "target_percent": "Цел за ВТ (%)",
@@ -60,6 +59,13 @@
         },
         "data_description": {
           "period_start_date": "Prviot den od periodot na vashata posledna EVN smetka"
+        }
+      },
+      "billing_end": {
+        "title": "Потврдете го крајниот датум",
+        "description": "Почеток: {start}. Автоматски крај: {automatic_end}. Крајниот датум го вклучува последниот ден. Можете да го измените според сметката на ЕВН. Следните периоди го користат избраниот распоред.",
+        "data": {
+          "period_end_date": "Краен датум (може да се измени, вклучително)"
         }
       }
     },
@@ -75,7 +81,7 @@
     "step": {
       "init": {
         "title": "Azhuriraj postavki",
-        "description": "Поставете датуми и почетни состојби.",
+        "description": "Поставете датуми и почетни состојби. Изберете почетен датум и распоред. Следниот чекор автоматски предлага краен датум што може да се измени.",
         "data": {
           "peak_entity": "VT akumulativen senzor",
           "offpeak_entity": "NT akumulativen senzor",
@@ -91,7 +97,6 @@
           "municipal_tax": "Komunalna taksa MKD/mesec",
           "notify_on_period_end": "Isprati notifikacija pri promena na period",
           "notify_service": "Servis za notifikacii",
-          "period_end_date": "Крај на период (опционално)",
           "billing_day": "Ден за почеток на нов период",
           "auto_reset": "Автоматско затворање",
           "target_percent": "Цел за ВТ (%)",
@@ -99,6 +104,13 @@
           "target_block": "Целен максимален блок (1 или 2)",
           "opening_peak": "Почетна ВТ состојба (kWh)",
           "opening_offpeak": "Почетна НТ состојба (kWh)"
+        }
+      },
+      "billing_end": {
+        "title": "Потврдете го крајниот датум",
+        "description": "Почеток: {start}. Автоматски крај: {automatic_end}. Крајниот датум го вклучува последниот ден. Можете да го измените според сметката на ЕВН. Следните периоди го користат избраниот распоред.",
+        "data": {
+          "period_end_date": "Краен датум (може да се измени, вклучително)"
         }
       }
     },
