@@ -692,6 +692,9 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 **self._history_attributes(),
                 "billing_status": "needs_attention", "billing_error": str(message),
                 "daily_grid": self._daily_mode(),
+                "consumer_entities": {key: self._get_cfg(key) for key in CONSUMER_KEYS},
+                "home_includes_ev": bool(self._get_cfg("home_includes_ev", False)),
+                "grid_migration_status": getattr(self, "_grid_migration_note", None),
                 "_diag_peak_entity": self._get_entity_ids()[0],
                 "_diag_offpeak_entity": self._get_entity_ids()[1],
                 "_diag_sensor_available": False}

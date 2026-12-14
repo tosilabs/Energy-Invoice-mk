@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers.typing import ConfigType
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.core import callback
 
 from .const import (
@@ -25,7 +25,7 @@ from .const import (
 )
 from .coordinator import EnergyInvoiceCoordinator
 from .calculator import Calculator
-from .grid_migration import async_restore_original_grid
+from .grid_migration import async_restore_original_grid, DAILY_GRID
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,6 +119,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(async_track_state_change_event(hass, entities, _meter_changed))
 
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    if coordinator._daily_mode() and tuple(coordinator._get_entity_ids()) == DAILY_GRID:
+        # Meters may not yet have restored their state when the entry starts.
+        # Retry while the original pair is unavailable; a successful options
+        # update reloads the entry and unregisters this timer.
+        async def _retry_grid_migration(now):
+            async with coordinator._lock:
+                try:
+                    await async_restore_original_grid(coordinator)
+                except Exception:
+                    _LOGGER.debug("EVN Grid recovery retry failed", exc_info=True)
+
+        entry.async_on_unload(async_track_time_interval(
+            hass, _retry_grid_migration, timedelta(minutes=2)))
     return True
 
 
