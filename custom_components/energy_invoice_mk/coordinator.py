@@ -95,7 +95,7 @@ from .const import (
 from .billing import next_boundary, scheduled_boundary, consumption, control_metrics
 from .advanced import CONSUMER_KEYS, daily_total, allocate, nonoverlapping_history, project_allocation
 from .history_recovery import statistic_at_boundary, historical_delta, overlaps, completed_periods
-from .daily_history import daily_number, hourly_day_total
+from .daily_history import daily_number, hourly_day_total, hourly_day_sum
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
@@ -369,8 +369,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         except (ValueError, TypeError):
             return None
 
-    async def _completed_daily_totals(self, entities, start, boundary):
-        """Sum finished daily readings. Do not depend on reset-adjusted sum."""
+    async def _completed_daily_totals(self, entities, start, boundary, *, consumer_fallback=False):
+        """Prefer recorded daily totals; optionally recover Home/EV from sums."""
         if boundary <= start:
             return [0.0 for _ in entities], "daily_meter"
         from homeassistant.components.recorder import get_instance
@@ -388,9 +388,15 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
             state = self.hass.states.get(entity)
             last = self._previous_day_reading(state, dt_util.now().date())
             yesterday = dt_util.now().date()-timedelta(days=1)
+            # Fallback only for identified daily, total_increasing Utility Meters.
+            # Separate cache namespace so estimates cannot leak into Grid billing.
+            allow_sum = (consumer_fallback and state is not None and last is not None
+                         and state.attributes.get("state_class") == "total_increasing")
+            def cache_key(day):
+                return (entity, day, bool(consumer_fallback))
             if last is not None and yesterday in days:
-                self._daily_cache[(entity,yesterday)] = (last,"daily_last_period")
-            missing = [day for day in days if (entity,day) not in self._daily_cache]
+                self._daily_cache[cache_key(yesterday)] = (last,"daily_last_period")
+            missing = [day for day in days if cache_key(day) not in self._daily_cache]
             if missing:
                 # Recover recorded reset attributes where raw history still exists.
                 try:
@@ -408,20 +414,21 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                             continue
                         reset_day = dt_util.as_local(parsed).date()
                         day = reset_day-timedelta(days=1)
-                        if day not in missing_set or (entity,day) in self._daily_cache:
+                        if day not in missing_set or cache_key(day) in self._daily_cache:
                             continue
                         reading = self._previous_day_reading(record, reset_day)
                         if reading is not None:
-                            self._daily_cache[(entity,day)] = (reading,"daily_last_period")
+                            self._daily_cache[cache_key(day)] = (reading,"daily_last_period")
                 except Exception as err:
                     _LOGGER.debug("Daily raw history unavailable for %s: %s",entity,err)
-                missing = [day for day in missing if (entity,day) not in self._daily_cache]
+                missing = [day for day in missing if cache_key(day) not in self._daily_cache]
             if missing:
                 try:
                     stats = await recorder.async_add_executor_job(
                         partial(statistics_during_period, self.hass,
-                                self._midnight(min(missing)), self._midnight(max(missing)+timedelta(days=1)),
-                                {entity}, "hour", {"energy":"kWh"}, {"state"}))
+                                self._midnight(min(missing)) - (timedelta(hours=1) if allow_sum else timedelta()),
+                                self._midnight(max(missing)+timedelta(days=1)),
+                                {entity}, "hour", {"energy":"kWh"}, {"state", "sum"} if allow_sum else {"state"}))
                 except Exception as err:
                     raise ValueError(f"{entity}: Recorder daily history unavailable: {err}") from err
                 # Group by local day of the hour's end, minus a small epsilon.
@@ -438,9 +445,20 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                         value = hourly_day_total(by_day.get(day, []), self._midnight(day).timestamp(),
                                                  self._midnight(day+timedelta(days=1)).timestamp())
                     except ValueError as err:
-                        raise ValueError(f"{entity} / {day}: {err}") from err
-                    self._daily_cache[(entity,day)] = (value,"daily_hourly_state_estimate")
-            readings = [self._daily_cache[(entity,day)] for day in days]
+                        if not allow_sum:
+                            raise ValueError(f"{entity} / {day}: {err}") from err
+                        try:
+                            # Include the bucket ending at the opening midnight,
+                            # plus the day's own buckets. Never add raw states.
+                            rows = by_day.get(day-timedelta(days=1), []) + by_day.get(day, [])
+                            value = hourly_day_sum(rows, self._midnight(day).timestamp(),
+                                                   self._midnight(day+timedelta(days=1)).timestamp())
+                        except ValueError as fallback_err:
+                            raise ValueError(f"{entity} / {day}: {err}; {fallback_err}") from fallback_err
+                        self._daily_cache[cache_key(day)] = (value,"daily_statistics_sum_estimate")
+                    else:
+                        self._daily_cache[cache_key(day)] = (value,"daily_hourly_state_estimate")
+            readings = [self._daily_cache[cache_key(day)] for day in days]
             totals.append(math.fsum(v for v,_ in readings))
             sources.update(source for _,source in readings)
         return totals, "+".join(sorted(sources))
@@ -467,11 +485,20 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         if not all(entities) or len(set(entities)) != 4 or set(entities).intersection(self._get_entity_ids()):
             return {"status": "needs_attention", "error": "Select four distinct Home/EV daily sensors"}
         try:
-            values = await self._daily_range(entities, start, end)
+            today = dt_util.now().date()
+            if not start <= end <= today:
+                raise ValueError("Invalid daily range")
+            boundary = min(end + timedelta(days=1), today)
+            values, source = await self._completed_daily_totals(
+                entities, start, boundary, consumer_fallback=True)
+            if end == today:
+                values = [daily_total(a, self._daily_reading(e, today))
+                          for a,e in zip(values, entities)]
             result = allocate(grid, values[:2], values[2:],
                               self._get_cfg("home_includes_ev", False), bill,
                               (tariffs or self._get_tariff_params())[CONF_VAT_PERCENT])
-            return {"status":"ok", **result}
+            return {"status":"ok", "history_source":source,
+                    "history_estimated":"estimate" in source, **result}
         except Exception as err:
             # Consumer attribution is optional and must never invalidate Grid billing.
             _LOGGER.debug("EVN consumer attribution unavailable", exc_info=True)

@@ -37,3 +37,31 @@ def hourly_day_total(rows, start, end):
     if any(b+0.000001 < a for a,b in zip(ordered, ordered[1:])):
         raise ValueError("Daily meter decreased within the day")
     return ordered[-1]
+
+def hourly_day_sum(rows, start, end):
+    """Estimate a finished day's consumption using Recorder's reset-aware sum.
+
+    Both midnight boundaries and every intervening hourly sample must exist.
+    Never guess missing readings or accept a decreasing accumulated sum.
+    """
+    expected = int(round((end-start)/3600))
+    if expected <= 0 or abs((end-start)-expected*3600) > 1:
+        raise ValueError("Unsupported hourly day boundary")
+    values = {}
+    for row in rows:
+        try:
+            stop = timestamp(row["end"])
+            index = int(round((stop-start)/3600))
+            if 0 <= index <= expected and abs(stop-start-index*3600) <= 1:
+                value = daily_number(row["sum"])
+                if index in values and abs(values[index]-value) > 0.000001:
+                    raise ValueError("Conflicting hourly sums")
+                values[index] = value
+        except (TypeError, KeyError, OverflowError):
+            continue
+    if len(values) != expected+1:
+        raise ValueError("Incomplete reset-adjusted hourly sums")
+    ordered = [values[i] for i in range(expected+1)]
+    if any(b+0.000001 < a for a,b in zip(ordered, ordered[1:])):
+        raise ValueError("Decreasing reset-adjusted hourly sum")
+    return max(0.0, ordered[-1]-ordered[0])
