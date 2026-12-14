@@ -4,6 +4,8 @@
 
 Unofficial community integration, not affiliated with EVN. Local brand assets are supported by Home Assistant 2026.3+; HACS may still use its separate CDN.
 
+**Beta 9:** [New sensors and migration](BETA9.md) · [Full raw dashboard](dashboard/v2_dashboard.yaml) · [Single overview](dashboard/v2_overview_view.yaml).
+
 **Classic advanced dashboard:** [YAML](dashboard/evn_classic_advanced.yaml). Restores the original Card Mod header, two gauges, block progress, ApexCharts, invoice details, and adds Home/EV. Existing calculator helpers/scripts are required. Paste into a single view, not the full dashboard editor.
 
 Home Assistant custom integration for tracking and calculating electricity bills using **EVN Macedonia** tariff structure.

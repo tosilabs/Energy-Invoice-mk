@@ -46,4 +46,22 @@ class TestSensorDescriptions:
                 assert desc.native_unit_of_measurement == "MKD"
 
     def test_sensor_count(self):
-        assert len(SENSOR_DESCRIPTIONS) == 13
+        assert len(SENSOR_DESCRIPTIONS) == 29
+
+
+def test_evn_names_and_legacy_defaults():
+    advanced = [d for d in SENSOR_DESCRIPTIONS if d.advanced]
+    assert len(advanced) == 10
+    assert all(d.evn_object_id == d.key and d.key.startswith("evn_") for d in advanced)
+    assert {d.key for d in SENSOR_DESCRIPTIONS if not d.entity_registry_enabled_default} == {
+        "previous_month_cost", "previous_month_consumption", "last_30_days_consumption", "last_30_days_cost"}
+
+def test_verified_new_outputs():
+    from custom_components.energy_invoice_mk.sensor import advanced_sensor_value
+    data = {"billing_status": "ok", "today_vt": 0, "consumer_breakdown": {"status": "ok", "home": {"cost_mkd": 12.5}}}
+    assert advanced_sensor_value(data, "today_vt") == 0
+    assert advanced_sensor_value(data, "today_nt") is None
+    assert advanced_sensor_value(data, "consumer_breakdown.home.cost_mkd") == 12.5
+    assert advanced_sensor_value(data, "consumer_breakdown.ev.cost_mkd") is None
+    assert advanced_sensor_value({**data, "billing_status": "needs_attention"}, "today_vt") is None
+    assert advanced_sensor_value({**data, "consumer_breakdown": {"status": "needs_attention", "home": {"cost_mkd": 12.5}}}, "consumer_breakdown.home.cost_mkd") is None
