@@ -1,0 +1,9 @@
+# Beta 10 — Restore independent Grid billing and zero extra setup
+
+- Existing installation: update integration and use dashboard/evn_ready_view.yaml (single View configuration) or dashboard/v2_dashboard.yaml (whole dashboard Raw configuration). No input helpers, scripts, packages, frontend addons or additional YAML configuration needed. Existing inputs and historical records are preserved.
+- The known Grid Daily regression is migrated automatically only when the exact old daily pair is selected and both original cumulative sources plus the existing period's opening readings are present and nondecreasing. If not verifiable, the existing selection is retained and the real error is shown. Arbitrary installations are not silently remapped. No reset or zero-filled missing history.
+- New installations default to cumulative mode and suggest the original Grid pair when both exist; unknown meter topology and actual billing dates still require initial integration setup.
+- Home/EV remain optional allocations; exceptions there or in the optional today card cannot invalidate an otherwise verified Grid bill. Daily meters with inconsistent or missing history are not guessed.
+- Native calculator date and button entities and a result sensor are created by the integration, replacing the legacy manual helpers/scripts. Date selections reset to last 30 days after reload. Historical requests use current tariffs and the existing 62-day limit. Existing legacy helper files retained for compatibility, not required.
+- Existing entity IDs, tariff settings, calendar, PDF service and archive schema are preserved. The dashboard uses this installation's existing Fatos IDs; other installations or ID collisions may require adapting the YAML.
+- Runtime validation on Home Assistant and Recorder is required. No claim that the real November 30 readings were repaired.

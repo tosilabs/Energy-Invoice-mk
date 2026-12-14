@@ -1,7 +1,7 @@
 """Constants for Energy Invoice MK integration - EVN Macedonia."""
 
 DOMAIN = "energy_invoice_mk"
-PLATFORMS = ["sensor"]
+PLATFORMS = ["sensor", "date", "button"]
 
 # Update interval
 UPDATE_INTERVAL_MINUTES = 1

@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from uuid import uuid4
 from .billing import scheduled_boundary
 from .advanced import CONSUMER_KEYS
+from .grid_migration import ORIGINAL_GRID
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
@@ -140,13 +141,14 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 errors["base"] = "no_sensor_selected"
 
+        defaults = ORIGINAL_GRID if all(self.hass.states.get(e) is not None for e in ORIGINAL_GRID) else (None, None)
         return self.async_show_form(
             step_id="sensors",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(CONF_PEAK_ENTITY): _energy_sensor_selector(),
-                    vol.Optional(CONF_OFFPEAK_ENTITY): _energy_sensor_selector(),
-                    **_advanced_fields({"daily_grid": True}),
+                    (vol.Optional(CONF_PEAK_ENTITY, default=defaults[0]) if defaults[0] else vol.Optional(CONF_PEAK_ENTITY)): _energy_sensor_selector(),
+                    (vol.Optional(CONF_OFFPEAK_ENTITY, default=defaults[1]) if defaults[1] else vol.Optional(CONF_OFFPEAK_ENTITY)): _energy_sensor_selector(),
+                    **_advanced_fields({"daily_grid": False}),
                 }
             ),
             errors=errors,

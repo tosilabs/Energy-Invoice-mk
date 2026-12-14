@@ -24,6 +24,8 @@ from .const import (
     UPDATE_INTERVAL_MINUTES,
 )
 from .coordinator import EnergyInvoiceCoordinator
+from .calculator import Calculator
+from .grid_migration import async_restore_original_grid
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -93,6 +95,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry,
         update_interval=timedelta(minutes=UPDATE_INTERVAL_MINUTES),
     )
+    try:
+        if await async_restore_original_grid(coordinator):
+            _LOGGER.info("EVN restored original cumulative Grid meters; billing dates retained")
+    except Exception:
+        _LOGGER.warning("EVN automatic Grid migration could not be verified; retaining current settings", exc_info=True)
+    coordinator.calculator = Calculator(coordinator)
     await coordinator.async_config_entry_first_refresh()
 
     hass.data.setdefault(DOMAIN, {})

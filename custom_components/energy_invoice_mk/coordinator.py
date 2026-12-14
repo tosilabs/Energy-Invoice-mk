@@ -472,7 +472,9 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                               self._get_cfg("home_includes_ev", False), bill,
                               (tariffs or self._get_tariff_params())[CONF_VAT_PERCENT])
             return {"status":"ok", **result}
-        except (ValueError, TypeError, KeyError) as err:
+        except Exception as err:
+            # Consumer attribution is optional and must never invalidate Grid billing.
+            _LOGGER.debug("EVN consumer attribution unavailable", exc_info=True)
             return {"status":"needs_attention", "error":str(err)}
 
     async def _historical_consumption(self, start, boundary, entities=None, daily=None):
@@ -787,13 +789,24 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 except (ValueError, TypeError, KeyError):
                     result["consumer_forecast"] = {"status":"needs_attention"}
                 result["daily_grid"] = self._daily_mode()
-                if self._daily_mode():
-                    today_vt, today_nt = [self._daily_reading(e, today) for e in entities]
+                # Optional today card: a missing midnight boundary must not block the invoice.
+                result["today_status"] = "ok"
+                try:
+                    if self._daily_mode():
+                        today_vt, today_nt = [self._daily_reading(e, today) for e in entities]
+                    else:
+                        midnight = await self._boundary_values(today)
+                        today_vt, today_nt = [consumption(v, b) for v, b in zip(current, midnight)]
+                        if today_vt > vt + 0.001 or today_nt > nt + 0.001:
+                            raise ValueError("Today exceeds current-period consumption")
                     days_left = (end - today).days + 1
                     daily_budget = max(0, metrics["vt_target"] - (vt - today_vt)) / days_left
                     result.update({"today_vt": round(today_vt,3), "today_nt": round(today_nt,3),
                         "today_vt_budget": round(daily_budget,3),
                         "today_vt_remaining": round(max(0,daily_budget-today_vt),3)})
+                except Exception as err:
+                    result["today_status"] = "needs_attention"
+                    result["today_error"] = str(err)
                 active["last"] = current
                 self._stored_data["last_display"] = result
                 await self._save()
