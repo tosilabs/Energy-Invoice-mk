@@ -63,6 +63,8 @@ UNIT_MKD = "MKD"
 @dataclass(frozen=True)
 class EnergyInvoiceSensorDescription(SensorEntityDescription):
     data_key: str = ""
+    evn_object_id: str | None = None
+    advanced: bool = False
 
 
 SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
@@ -167,6 +169,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
     ),
     EnergyInvoiceSensorDescription(
         key="previous_month_cost",
+        entity_registry_enabled_default=False,
         data_key=DATA_PREVIOUS_MONTH_COST,
         name="Previous Month Bill",
         native_unit_of_measurement=UNIT_MKD,
@@ -176,6 +179,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
     ),
     EnergyInvoiceSensorDescription(
         key="previous_month_consumption",
+        entity_registry_enabled_default=False,
         data_key=DATA_PREVIOUS_MONTH_CONSUMPTION,
         name="Previous Month Consumption",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -185,6 +189,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
     ),
     EnergyInvoiceSensorDescription(
         key="last_30_days_consumption",
+        entity_registry_enabled_default=False,
         data_key=DATA_LAST_30_DAYS_CONSUMPTION,
         name="Last 30 Days Consumption",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -194,6 +199,7 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
     ),
     EnergyInvoiceSensorDescription(
         key="last_30_days_cost",
+        entity_registry_enabled_default=False,
         data_key=DATA_LAST_30_DAYS_COST,
         name="Last 30 Days Cost",
         native_unit_of_measurement="MKD",
@@ -237,7 +243,123 @@ SENSOR_DESCRIPTIONS: tuple[EnergyInvoiceSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         icon="mdi:cash-multiple",
     ),
+    EnergyInvoiceSensorDescription(
+        key="evn_grid_today_vt",
+        data_key="today_vt",
+        name="EVN Grid Today VT",
+        evn_object_id="evn_grid_today_vt",
+        advanced=True,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        icon="mdi:weather-sunny",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_grid_today_nt",
+        data_key="today_nt",
+        name="EVN Grid Today NT",
+        evn_object_id="evn_grid_today_nt",
+        advanced=True,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        icon="mdi:weather-night",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_grid_today_vt_budget",
+        data_key="today_vt_budget",
+        name="EVN Grid Today VT Budget",
+        evn_object_id="evn_grid_today_vt_budget",
+        advanced=True,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        icon="mdi:target",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_grid_today_vt_remaining",
+        data_key="today_vt_remaining",
+        name="EVN Grid Today VT Remaining",
+        evn_object_id="evn_grid_today_vt_remaining",
+        advanced=True,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        icon="mdi:lightning-bolt",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_home_period_consumption",
+        data_key="consumer_breakdown.home.total_kwh",
+        name="EVN Home Period Consumption",
+        evn_object_id="evn_home_period_consumption",
+        advanced=True,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        icon="mdi:home-lightning-bolt",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_home_period_cost",
+        data_key="consumer_breakdown.home.cost_mkd",
+        name="EVN Home Period Cost",
+        evn_object_id="evn_home_period_cost",
+        advanced=True,
+        native_unit_of_measurement=UNIT_MKD,
+        device_class=SensorDeviceClass.MONETARY,
+        icon="mdi:home",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_home_period_forecast",
+        data_key="consumer_forecast.home.cost_mkd",
+        name="EVN Home Period Forecast",
+        evn_object_id="evn_home_period_forecast",
+        advanced=True,
+        native_unit_of_measurement=UNIT_MKD,
+        device_class=SensorDeviceClass.MONETARY,
+        icon="mdi:chart-line",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_ev_charger_period_consumption",
+        data_key="consumer_breakdown.ev.total_kwh",
+        name="EVN EV Charger Period Consumption",
+        evn_object_id="evn_ev_charger_period_consumption",
+        advanced=True,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        icon="mdi:ev-station",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_ev_charger_period_cost",
+        data_key="consumer_breakdown.ev.cost_mkd",
+        name="EVN EV Charger Period Cost",
+        evn_object_id="evn_ev_charger_period_cost",
+        advanced=True,
+        native_unit_of_measurement=UNIT_MKD,
+        device_class=SensorDeviceClass.MONETARY,
+        icon="mdi:car-electric",
+    ),
+    EnergyInvoiceSensorDescription(
+        key="evn_ev_charger_period_forecast",
+        data_key="consumer_forecast.ev.cost_mkd",
+        name="EVN EV Charger Period Forecast",
+        evn_object_id="evn_ev_charger_period_forecast",
+        advanced=True,
+        native_unit_of_measurement=UNIT_MKD,
+        device_class=SensorDeviceClass.MONETARY,
+        icon="mdi:chart-line",
+    ),
 )
+
+
+def advanced_sensor_value(data: dict[str, Any], key: str) -> float | None:
+    """Expose verified coordinator results only; missing is not zero."""
+    if data.get("billing_status") != "ok":
+        return None
+    parts = key.split(".")
+    value = data.get(parts[0])
+    if len(parts) > 1:
+        if not isinstance(value, dict) or value.get("status") != "ok":
+            return None
+        for part in parts[1:]:
+            if not isinstance(value, dict):
+                return None
+            value = value.get(part)
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 async def async_setup_entry(
@@ -268,6 +390,8 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
         self.entity_description = description
         self._data_key = description.data_key
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        if description.evn_object_id:
+            self.entity_id = f"sensor.{description.evn_object_id}"
         consumer_name = entry.data.get(CONF_CONSUMER_NAME, "EVN Meter")
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
@@ -286,6 +410,8 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
     def native_value(self) -> float | None:
         if self.coordinator.data is None:
             return None
+        if self.entity_description.advanced:
+            return advanced_sensor_value(self.coordinator.data, self._data_key)
         return self.coordinator.data.get(self._data_key)
 
     @property
@@ -303,7 +429,7 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
                     "target_percent", "target_block", "budget_status", "billing_status", "billing_error",
                     "last_updated", "planned_cost_so_far", "history_coverage",
                     "invoice_history", "history_gaps", "recovered_period_count",
-                    "daily_grid", "today_vt", "today_nt", "today_vt_budget", "today_vt_remaining", "consumer_breakdown", "consumer_forecast", "history_conflicts", "standard_30_days", "daily_history_source")},
+                    "daily_grid", "today_vt", "today_nt", "today_vt_budget", "today_vt_remaining", "consumer_breakdown", "consumer_forecast", "history_conflicts", "standard_30_days", "daily_history_source", "consumer_entities", "home_includes_ev")},
                 "estimated_bill_mkd": data.get(DATA_ESTIMATED_MONTHLY),
                 "daily_average_mkd": data.get(DATA_DAILY_AVERAGE_COST),
                 "total_kwh": data.get(DATA_TOTAL_CONSUMPTION),

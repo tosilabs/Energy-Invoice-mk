@@ -1,33 +1,48 @@
-# ============================================================
-#  Helper Scripts for EVN Dashboard
-#  Add these to your scripts.yaml or create via HA UI
-#  Settings → Automations & Scenes → Scripts → Add Script
-# ============================================================
-
 evn_calculate_period:
-  alias: EVN — Пресметај период
+  alias: EVN — Llogarit periudhën
   icon: mdi:calculator
   sequence:
-    - action: energy_invoice_mk.calculate_period
-      data:
-        start_date: "{{ states('input_datetime.evn_calc_start') }}"
-        end_date:   "{{ states('input_datetime.evn_calc_end') }}"
-      response_variable: result
+    - variables:
+        start: "{{ states('input_datetime.evn_calc_start') }}"
+        end: "{{ states('input_datetime.evn_calc_end') }}"
     - action: input_text.set_value
       target:
         entity_id: input_text.evn_calc_result
       data:
-        value: >
-          VT: {{ result.vt_consumption | round(2) }} kWh |
-          NT: {{ result.nt_consumption | round(2) }} kWh |
-          Вкупно: {{ result.total_consumption | round(2) }} kWh |
-          Сметка: {{ result.total_cost | round(2) }} MKD |
-          {% set d = result.get('consumer_breakdown') or {} %}
-          {% if d.get('status') == 'ok' %}Home: {{ d.home.cost_mkd }} MKD | EV: {{ d.ev.cost_mkd }} MKD{% endif %}
+        value: "Duke llogaritur..."
+    - if:
+        - condition: template
+          value_template: >-
+            {% set s = as_datetime(start, none) %}
+            {% set e = as_datetime(end, none) %}
+            {{ s is not none and e is not none and 0 <= (e.date()-s.date()).days < 62 and e.date() <= now().date() }}
+      then:
+        - variables:
+            result: {}
+        - action: energy_invoice_mk.calculate_period
+          continue_on_error: true
+          data:
+            start_date: "{{ start }}"
+            end_date: "{{ end }}"
+          response_variable: result
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.evn_calc_result
+          data:
+            value: >-
+              {% if result is mapping and result.get('total_cost') is not none %}
+              {% set d = result.get('consumer_breakdown') or {} %}
+              VT {{ result.vt_consumption|round(2) }} / NT {{ result.nt_consumption|round(2) }} kWh | Grid {{ result.total_cost|round(2) }} MKD{% if d.get('status') == 'ok' %} | Home {{ d.home.cost_mkd }} / EV {{ d.ev.cost_mkd }} MKD{% endif %}
+              {% else %}Gabim: mungojnë të dhënat ose shërbimi dështoi. Kontrollo logun.{% endif %}
+      else:
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.evn_calc_result
+          data:
+            value: "Datat e pavlefshme: maksimumi 62 ditë, jo në të ardhmen."
 
 evn_set_last_30_days:
-  alias: EVN — Постави последни 30 дена
-  icon: mdi:calendar-range
+  alias: EVN — 30 ditët e fundit
   sequence:
     - action: input_datetime.set_datetime
       target:
@@ -41,30 +56,21 @@ evn_set_last_30_days:
         date: "{{ now().strftime('%Y-%m-%d') }}"
 
 evn_set_previous_month:
-  alias: EVN — Постави претходен месец
-  icon: mdi:calendar-arrow-left
+  alias: EVN — Muaji i kaluar
   sequence:
     - action: input_datetime.set_datetime
       target:
         entity_id: input_datetime.evn_calc_start
       data:
-        date: >
-          {% set now = now() %}
-          {% if now.month == 1 %}
-            {{ (now.year - 1) }}-12-01
-          {% else %}
-            {{ now.year }}-{{ '%02d' % (now.month - 1) }}-01
-          {% endif %}
+        date: "{{ (now().replace(day=1)-timedelta(days=1)).replace(day=1).strftime('%Y-%m-%d') }}"
     - action: input_datetime.set_datetime
       target:
         entity_id: input_datetime.evn_calc_end
       data:
-        date: >
-          {{ (now().replace(day=1) - timedelta(days=1)).strftime('%Y-%m-%d') }}
+        date: "{{ (now().replace(day=1)-timedelta(days=1)).strftime('%Y-%m-%d') }}"
 
 evn_set_this_year:
-  alias: EVN — Постави оваа година
-  icon: mdi:calendar-star
+  alias: EVN — Këtë vit (legacy)
   sequence:
     - action: input_datetime.set_datetime
       target:
@@ -76,3 +82,9 @@ evn_set_this_year:
         entity_id: input_datetime.evn_calc_end
       data:
         date: "{{ now().strftime('%Y-%m-%d') }}"
+
+evn_close_billing_period:
+  alias: EVN — Mbyll periudhën e faturimit
+  sequence:
+    - action: energy_invoice_mk.close_billing_period
+      data: {}

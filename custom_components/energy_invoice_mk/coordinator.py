@@ -777,6 +777,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                     "_diag_snapshot_peak_kwh": active["opening"][0],
                     "_diag_snapshot_offpeak_kwh": active["opening"][1],
                     **tariff}
+                result["consumer_entities"] = {key: self._get_cfg(key) for key in CONSUMER_KEYS}
+                result["home_includes_ev"] = bool(self._get_cfg("home_includes_ev", False))
                 result["consumer_breakdown"] = await self._consumer_details(start, today, (vt, nt), bill)
                 try:
                     result["consumer_forecast"] = project_allocation(
