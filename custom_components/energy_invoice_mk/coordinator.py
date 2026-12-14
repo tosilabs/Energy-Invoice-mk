@@ -95,6 +95,7 @@ from .const import (
 from .billing import next_boundary, scheduled_boundary, consumption, control_metrics
 from .advanced import CONSUMER_KEYS, daily_total, allocate, nonoverlapping_history, project_allocation
 from .history_recovery import statistic_at_boundary, historical_delta, overlaps, completed_periods
+from .daily_history import daily_number, hourly_day_total
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
@@ -217,6 +218,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         self._lock = asyncio.Lock()
         self._loaded = False
         self._boundary_cache = {}
+        self._daily_cache = {}
         self._last_recovery = None
 
     def _get_cfg(self, key, default=None):
@@ -343,6 +345,106 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 raise ValueError(f"Daily meter has not reset today: {entity}")
         return self._value(state)
 
+    @staticmethod
+    def _midnight(day):
+        return dt_util.as_utc(datetime.combine(day, time.min, tzinfo=dt_util.get_default_time_zone()))
+
+    @staticmethod
+    def _previous_day_reading(state, boundary_day):
+        """Utility Meter's last_period belongs to the preceding midnight cycle."""
+        if state is None:
+            return None
+        attrs = state.attributes
+        if attrs.get("meter_period") not in (None, "daily"):
+            return None
+        reset = attrs.get("last_reset")
+        parsed = reset if isinstance(reset, datetime) else dt_util.parse_datetime(str(reset)) if reset else None
+        if parsed is None:
+            return None
+        local = dt_util.as_local(parsed)
+        if local.date() != boundary_day or local.hour != 0 or local.minute > 5:
+            return None
+        try:
+            return daily_number(attrs.get("last_period"), attrs.get("unit_of_measurement"))
+        except (ValueError, TypeError):
+            return None
+
+    async def _completed_daily_totals(self, entities, start, boundary):
+        """Sum finished daily readings. Do not depend on reset-adjusted sum."""
+        if boundary <= start:
+            return [0.0 for _ in entities], "daily_meter"
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.history import state_changes_during_period
+        from homeassistant.components.recorder.statistics import statistics_during_period
+        recorder = get_instance(self.hass)
+        days = [start+timedelta(days=i) for i in range((boundary-start).days)]
+        totals, sources = [], set()
+        for entity in entities:
+            if not entity:
+                totals.append(0.0)
+                continue
+            # Yesterday's final reading is available immediately after reset,
+            # even before the Recorder's last hourly bucket has been compiled.
+            state = self.hass.states.get(entity)
+            last = self._previous_day_reading(state, dt_util.now().date())
+            yesterday = dt_util.now().date()-timedelta(days=1)
+            if last is not None and yesterday in days:
+                self._daily_cache[(entity,yesterday)] = (last,"daily_last_period")
+            missing = [day for day in days if (entity,day) not in self._daily_cache]
+            if missing:
+                # Recover recorded reset attributes where raw history still exists.
+                try:
+                    raw = await recorder.async_add_executor_job(
+                        partial(state_changes_during_period, self.hass,
+                                self._midnight(min(missing)+timedelta(days=1)),
+                                self._midnight(max(missing)+timedelta(days=1))+timedelta(minutes=6),
+                                entity, no_attributes=False, include_start_time_state=True))
+                    missing_set = set(missing)
+                    for record in raw.get(entity, []):
+                        attrs = record.attributes
+                        reset = attrs.get("last_reset")
+                        parsed = reset if isinstance(reset, datetime) else dt_util.parse_datetime(str(reset)) if reset else None
+                        if parsed is None:
+                            continue
+                        reset_day = dt_util.as_local(parsed).date()
+                        day = reset_day-timedelta(days=1)
+                        if day not in missing_set or (entity,day) in self._daily_cache:
+                            continue
+                        reading = self._previous_day_reading(record, reset_day)
+                        if reading is not None:
+                            self._daily_cache[(entity,day)] = (reading,"daily_last_period")
+                except Exception as err:
+                    _LOGGER.debug("Daily raw history unavailable for %s: %s",entity,err)
+                missing = [day for day in missing if (entity,day) not in self._daily_cache]
+            if missing:
+                try:
+                    stats = await recorder.async_add_executor_job(
+                        partial(statistics_during_period, self.hass,
+                                self._midnight(min(missing)), self._midnight(max(missing)+timedelta(days=1)),
+                                {entity}, "hour", {"energy":"kWh"}, {"state"}))
+                except Exception as err:
+                    raise ValueError(f"{entity}: Recorder daily history unavailable: {err}") from err
+                # Group by local day of the hour's end, minus a small epsilon.
+                from .history_recovery import timestamp
+                by_day = {}
+                for row in stats.get(entity, []):
+                    try:
+                        day = dt_util.as_local(datetime.fromtimestamp(timestamp(row["end"])-0.001, tz=dt_util.UTC)).date()
+                        by_day.setdefault(day, []).append(row)
+                    except (ValueError, TypeError, KeyError, OverflowError):
+                        continue
+                for day in missing:
+                    try:
+                        value = hourly_day_total(by_day.get(day, []), self._midnight(day).timestamp(),
+                                                 self._midnight(day+timedelta(days=1)).timestamp())
+                    except ValueError as err:
+                        raise ValueError(f"{entity} / {day}: {err}") from err
+                    self._daily_cache[(entity,day)] = (value,"daily_hourly_state_estimate")
+            readings = [self._daily_cache[(entity,day)] for day in days]
+            totals.append(math.fsum(v for v,_ in readings))
+            sources.update(source for _,source in readings)
+        return totals, "+".join(sorted(sources))
+
     async def _daily_range(self, entities, start, end):
         """Inclusive local dates; completed hourly sums plus today's live state."""
         today = dt_util.now().date()
@@ -376,6 +478,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
     async def _historical_consumption(self, start, boundary, entities=None, daily=None):
         entities = tuple(entities if entities is not None else self._get_entity_ids())
         daily = self._daily_mode() if daily is None else daily
+        if daily:
+            return await self._completed_daily_totals(entities, start, boundary)
         first = await self._statistic_boundary(start, entities)
         last = await self._statistic_boundary(boundary, entities)
         amounts, sources = [], []
@@ -385,11 +489,12 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 continue
             a, b = first.get(entity), last.get(entity)
             if a is not None and b is not None and a["sum"] is not None and b["sum"] is not None:
-                amounts.append(historical_delta(a, b))
+                try:
+                    amounts.append(historical_delta(a, b))
+                except ValueError as err:
+                    raise ValueError(f"{entity} / {start} to {boundary}: {err}; enable Daily mode for daily meters") from err
                 sources.append("long_term_statistics")
             else:
-                if daily:
-                    raise ValueError(f"Missing daily statistics for {entity}: {start} to {boundary}")
                 opening = await self._get_historical_value(entity, start)
                 closing = await self._get_historical_value(entity, boundary)
                 if opening is None or closing is None:
@@ -584,6 +689,9 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         return {**(self.data or self._stored_data.get("last_display", {})),
                 **self._history_attributes(),
                 "billing_status": "needs_attention", "billing_error": str(message),
+                "daily_grid": self._daily_mode(),
+                "_diag_peak_entity": self._get_entity_ids()[0],
+                "_diag_offpeak_entity": self._get_entity_ids()[1],
                 "_diag_sensor_available": False}
 
     async def _async_update_data(self):
@@ -611,13 +719,18 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                 start, end = date.fromisoformat(active["start"]), date.fromisoformat(active["end"])
                 if today > end:
                     raise ValueError("Billing period ended; enable automatic reset or close it manually")
-                await self._recover_history(start)
                 if self._daily_mode():
                     vt, nt = await self._daily_range(entities, start, today)
                 else:
                     for value, last in zip(current, active["last"]):
                         consumption(value, last)
                     vt, nt = [consumption(v, b) for v, b in zip(current, active["opening"])]
+                # Historical backfill must not prevent the active bill calculation.
+                try:
+                    await self._recover_history(start)
+                except Exception as err:
+                    _LOGGER.warning("Historical recovery deferred: %s", err)
+                    self._last_recovery = None
                 tariff = self._get_tariff_params()
                 elapsed_days = (today - start).days + 1
                 elapsed_fraction = (today - start).days + (now.hour * 3600 + now.minute * 60 + now.second) / 86400
@@ -655,6 +768,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                         if start.year == today.year else None,
                     DATA_LAST_30_DAYS_COST: None, DATA_LAST_30_DAYS_CONSUMPTION: None,
                     "history_coverage": "archived periods only; may be incomplete",
+                    "daily_history_source": ("daily_last_period + daily_hourly_state_estimate"
+                                             if self._daily_mode() else "cumulative"),
                     "last_updated": now.isoformat(),
                     "_diag_sensor_available": True,
                     "_diag_peak_entity": entities[0], "_diag_offpeak_entity": entities[1],

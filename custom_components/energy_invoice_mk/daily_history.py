@@ -1,0 +1,39 @@
+"""Daily Utility Meter recovery independent of Recorder cumulative sums."""
+from math import isfinite
+from .history_recovery import timestamp
+
+
+def daily_number(value, unit="kWh"):
+    factor = {"Wh": .001, "kWh": 1, "MWh": 1000}.get(unit)
+    if factor is None:
+        raise ValueError("Daily meter must report Wh, kWh or MWh")
+    value = float(value) * factor
+    if not isfinite(value) or value < 0:
+        raise ValueError("Invalid daily meter reading")
+    return value
+
+
+def hourly_day_total(rows, start, end):
+    """Require every finished hour; read raw states, never cumulative sum.
+
+    A midnight-reset daily meter is nondecreasing within a local day.
+    A missing bucket or an intra-day reset is not a zero consumption day.
+    """
+    expected = int(round((end-start)/3600))
+    if expected <= 0 or abs((end-start)-expected*3600) > 1:
+        raise ValueError("Unsupported hourly day boundary")
+    values = {}
+    for row in rows:
+        try:
+            stop = timestamp(row["end"])
+            index = int(round((stop-start)/3600))
+            if 1 <= index <= expected and abs(stop-start-index*3600) <= 1:
+                values[index] = daily_number(row["state"])
+        except (ValueError, TypeError, KeyError, OverflowError):
+            continue
+    if len(values) != expected:
+        raise ValueError("Incomplete daily hourly states")
+    ordered = [values[i] for i in range(1,expected+1)]
+    if any(b+0.000001 < a for a,b in zip(ordered, ordered[1:])):
+        raise ValueError("Daily meter decreased within the day")
+    return ordered[-1]
