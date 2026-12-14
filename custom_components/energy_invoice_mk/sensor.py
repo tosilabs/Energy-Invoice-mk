@@ -303,7 +303,7 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
                     "target_percent", "target_block", "budget_status", "billing_status", "billing_error",
                     "last_updated", "planned_cost_so_far", "history_coverage",
                     "invoice_history", "history_gaps", "recovered_period_count",
-                    "daily_grid", "today_vt", "today_nt", "today_vt_budget", "today_vt_remaining", "consumer_breakdown", "consumer_forecast", "history_conflicts")},
+                    "daily_grid", "today_vt", "today_nt", "today_vt_budget", "today_vt_remaining", "consumer_breakdown", "consumer_forecast", "history_conflicts", "standard_30_days")},
                 "estimated_bill_mkd": data.get(DATA_ESTIMATED_MONTHLY),
                 "daily_average_mkd": data.get(DATA_DAILY_AVERAGE_COST),
                 "total_kwh": data.get(DATA_TOTAL_CONSUMPTION),

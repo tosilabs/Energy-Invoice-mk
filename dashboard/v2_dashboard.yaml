@@ -82,7 +82,7 @@ views:
           {% if state_attr(e,'billing_status') == 'ok' %}
           {% set elapsed = state_attr(e,'days_in_period')|int(0) %}
           {% set planned = state_attr(e,'planned_days')|int(0) %}
-          **Fatura deri sot** · {{ elapsed }} ditë
+          **Konsumi deri sot:** {{ elapsed }} ditë · Blloqet për {{ planned }} ditë
 
           | Blloku | kWh VT | MKD/kWh | MKD |
           |---|---:|---:|---:|

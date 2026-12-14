@@ -17,6 +17,13 @@ def next_boundary(start: date, billing_day: int) -> date:
     raise ValueError("Invalid period")
 
 
+def scheduled_boundary(start: date, billing_day: int = 1, standard_30_days: bool = True) -> date:
+    """Default to 30 calendar days; preserve fixed-day scheduling as an opt-out."""
+    if standard_30_days:
+        return start + timedelta(days=30)
+    return next_boundary(start, billing_day)
+
+
 def consumption(current: float, opening: float) -> float:
     """Reject missing, invalid or decreasing cumulative readings."""
     if not all(isfinite(v) and v >= 0 for v in (current, opening)):

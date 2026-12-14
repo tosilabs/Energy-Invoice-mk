@@ -92,7 +92,7 @@ from .const import (
     VT_BLOCK3_LIMIT,
 )
 
-from .billing import next_boundary, consumption, control_metrics
+from .billing import next_boundary, scheduled_boundary, consumption, control_metrics
 from .advanced import CONSUMER_KEYS, daily_total, allocate, nonoverlapping_history, project_allocation
 from .history_recovery import statistic_at_boundary, historical_delta, overlaps, completed_periods
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
@@ -269,7 +269,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         await self._store.async_save(self._stored_data)
 
     def _scheduled_end(self, start):
-        return next_boundary(start, int(self._get_cfg(CONF_BILLING_DAY, DEFAULT_BILLING_DAY))) - timedelta(days=1)
+        return scheduled_boundary(start, int(self._get_cfg(CONF_BILLING_DAY, DEFAULT_BILLING_DAY)),
+                                  self._get_cfg("standard_30_days", True)) - timedelta(days=1)
 
     async def _get_raw_historical_value(self, entity_id, target_date):
         """Last recorded state at or before local midnight, never a later reading."""
@@ -400,17 +401,22 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
     async def _recover_history(self, active_start):
         """Idempotently recover completed cycles; gaps never block later cycles."""
         today = dt_util.now().date()
-        key = (today, active_start, self._get_entity_ids(), self._get_cfg(CONF_BILLING_DAY, 1))
+        key = (today, active_start, self._get_entity_ids(), self._get_cfg(CONF_BILLING_DAY, 1),
+               self._get_cfg("standard_30_days", True), tuple(self._get_cfg(k) for k in CONSUMER_KEYS))
         if self._last_recovery == key:
             return
         self._last_recovery = key
         day = int(self._get_cfg(CONF_BILLING_DAY, 1))
         # Recover up to 12 months, independent of the old integration start date.
         # Keep the first period partial if the old configuration began mid-cycle.
+        standard = self._get_cfg("standard_30_days", True)
         start = active_start
-        for _ in range(12):
-            last_day = start.replace(day=1) - timedelta(days=1)
-            start = last_day.replace(day=min(day, last_day.day))
+        if standard:
+            start -= timedelta(days=360)
+        else:
+            for _ in range(12):
+                last_day = start.replace(day=1) - timedelta(days=1)
+                start = last_day.replace(day=min(day, last_day.day))
         # For a mid-month current start, also consider the preceding cycle boundary.
         configured = self._get_cfg(CONF_PERIOD_START_DATE)
         if configured:
@@ -420,7 +426,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         history = self._stored_data.setdefault(DATA_PERIOD_HISTORY, [])
         valid_history, _ = nonoverlapping_history(history, active_start.isoformat())
         gaps = []
-        for first, boundary in completed_periods(start, active_start, day, next_boundary):
+        for first, boundary in completed_periods(start, active_start, day,
+                lambda first, day: scheduled_boundary(first, day, standard)):
             end = boundary - timedelta(days=1)
             if any(overlaps(r, first, end) for r in valid_history):
                 continue
@@ -534,7 +541,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
         await self._save()
         return active
 
-    async def _archive(self, active, boundary, readings):
+    async def _archive(self, active, boundary, readings, provisional=False):
         start = date.fromisoformat(active["start"])
         days = (boundary - start).days
         if days < 1:
@@ -546,7 +553,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                   DATA_PERIOD_END: (boundary - timedelta(days=1)).isoformat(),
                   DATA_DAYS_IN_PERIOD: days, "tariffs": tariff,
                   "total_kwh": bill[DATA_TOTAL_CONSUMPTION],
-                  "vt_kwh": vt, "nt_kwh": nt}
+                  "vt_kwh": vt, "nt_kwh": nt, "estimated": bool(provisional),
+                  "source": "scheduled_estimate" if provisional else "manual_close"}
         record["consumer_breakdown"] = await self._consumer_details(start, boundary-timedelta(days=1), (vt,nt), bill, tariff)
         history = self._stored_data.setdefault(DATA_PERIOD_HISTORY, [])
         if not any(r.get("period_start") == record[DATA_PERIOD_START] and
@@ -599,7 +607,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                             for value, baseline, latest in zip(values, active["opening"], current):
                                 consumption(value, baseline)
                                 consumption(latest, value)
-                        active = await self._archive(active, boundary, values)
+                        active = await self._archive(active, boundary, values, provisional=True)
                 start, end = date.fromisoformat(active["start"]), date.fromisoformat(active["end"])
                 if today > end:
                     raise ValueError("Billing period ended; enable automatic reset or close it manually")
@@ -618,7 +626,9 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                     float(self._get_cfg(CONF_TARGET_PERCENT, 90)),
                     float(self._get_cfg(CONF_VT_SHARE_TARGET, 40)),
                     int(self._get_cfg(CONF_TARGET_BLOCK, 2)))
-                bill = calculate_evn_bill(vt, nt, billing_days=elapsed_days, **tariff)
+                # The live bill prices consumption to date using the planned full
+                # cycle's blocks. On close, _archive uses the actual cycle length.
+                bill = calculate_evn_bill(vt, nt, billing_days=planned, **tariff)
                 forecast = calculate_evn_bill(metrics["vt_forecast"], metrics["nt_forecast"],
                                               billing_days=planned, **tariff)
                 plan_bill = calculate_evn_bill(vt, nt, billing_days=planned, **tariff)
@@ -634,6 +644,7 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                     "billing_status": "ok", "billing_error": "",
                     "next_reset": (end + timedelta(days=1)).isoformat(),
                     "planned_cost_so_far": plan_bill[DATA_TOTAL_COST],
+                    "standard_30_days": self._get_cfg("standard_30_days", True),
                     DATA_ESTIMATED_MONTHLY: forecast[DATA_TOTAL_COST],
                     DATA_DAILY_AVERAGE_COST: round(bill[DATA_TOTAL_COST] / elapsed_days, 2),
                     DATA_PREVIOUS_MONTH_COST: prev_cost, DATA_PREVIOUS_MONTH_CONSUMPTION: prev_kwh,

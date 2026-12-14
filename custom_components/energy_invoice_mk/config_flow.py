@@ -4,7 +4,7 @@ from __future__ import annotations
 import voluptuous as vol
 from datetime import date, timedelta
 from uuid import uuid4
-from .billing import next_boundary
+from .billing import scheduled_boundary
 from .advanced import CONSUMER_KEYS
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
@@ -204,7 +204,8 @@ def _valid_dates(values):
     try:
         start = date.fromisoformat(values[CONF_PERIOD_START_DATE])
         end = date.fromisoformat(values[CONF_PERIOD_END_DATE]) if values.get(CONF_PERIOD_END_DATE) else (
-            next_boundary(start, int(values.get(CONF_BILLING_DAY, 1))) - timedelta(days=1))
+            scheduled_boundary(start, int(values.get(CONF_BILLING_DAY, 1)),
+                               values.get('standard_30_days', True)) - timedelta(days=1))
         return start <= date.today() and 0 <= (end - start).days <= 62
     except (ValueError, KeyError, TypeError):
         return False
@@ -213,6 +214,7 @@ def _valid_dates(values):
 def _billing_schema(values):
     schema = {
         vol.Required(CONF_PERIOD_START_DATE, default=values.get(CONF_PERIOD_START_DATE, date.today().isoformat())): selector.DateSelector(),
+        vol.Required('standard_30_days', default=values.get('standard_30_days', True)): bool,
         vol.Required(CONF_BILLING_DAY, default=values.get(CONF_BILLING_DAY, 1)): _number(1, 31, 1),
         vol.Required(CONF_AUTO_RESET, default=values.get(CONF_AUTO_RESET, True)): bool,
         vol.Required(CONF_TARGET_PERCENT, default=values.get(CONF_TARGET_PERCENT, 90)): _number(50, 100, 1),
@@ -250,10 +252,11 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
                 errors["base"] = "no_sensor_selected"
             else:
                 keys = (CONF_PERIOD_START_DATE, CONF_PERIOD_END_DATE, CONF_BILLING_DAY,
-                        CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, 'daily_grid')
+                        CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, 'daily_grid', 'standard_30_days')
                 changed = any(user_input.get(k) != cfg.get(k) for k in keys)
                 manual = any(k in user_input for k in (CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK))
                 result = {**user_input}
+                result.setdefault(CONF_PERIOD_END_DATE, None)
                 for k in (CONF_PEAK_ENTITY, CONF_OFFPEAK_ENTITY, *CONSUMER_KEYS):
                     result.setdefault(k, None)
                 if changed or manual or not active:
