@@ -21,7 +21,9 @@ evn_calculate_period:
           VT: {{ result.vt_consumption | round(2) }} kWh |
           NT: {{ result.nt_consumption | round(2) }} kWh |
           Вкупно: {{ result.total_consumption | round(2) }} kWh |
-          Сметка: {{ result.total_cost | round(2) }} MKD
+          Сметка: {{ result.total_cost | round(2) }} MKD |
+          {% set d = result.get('consumer_breakdown') or {} %}
+          {% if d.get('status') == 'ok' %}Home: {{ d.home.cost_mkd }} MKD | EV: {{ d.ev.cost_mkd }} MKD{% endif %}
 
 evn_set_last_30_days:
   alias: EVN — Постави последни 30 дена
@@ -31,7 +33,7 @@ evn_set_last_30_days:
       target:
         entity_id: input_datetime.evn_calc_start
       data:
-        date: "{{ (now() - timedelta(days=30)).strftime('%Y-%m-%d') }}"
+        date: "{{ (now() - timedelta(days=29)).strftime('%Y-%m-%d') }}"
     - action: input_datetime.set_datetime
       target:
         entity_id: input_datetime.evn_calc_end
@@ -58,9 +60,7 @@ evn_set_previous_month:
         entity_id: input_datetime.evn_calc_end
       data:
         date: >
-          {% set now = now() %}
-          {{ now.year }}-{{ '%02d' % now.month }}-01
-          {# this sets end = first day of current month (exclusive) #}
+          {{ (now().replace(day=1) - timedelta(days=1)).strftime('%Y-%m-%d') }}
 
 evn_set_this_year:
   alias: EVN — Постави оваа година
