@@ -1,3 +1,7 @@
 # Beta 15 — missing intermediate Home/EV statistics
 
 For reset-adjusted sums, exact opening and closing buckets suffice for the net interval difference even when intermediate samples are absent. Observed negative corrections retain the 0.1 kWh per local day guard. Unobserved corrections cannot be verified; all such results are estimates. If a daily boundary is missing, Home/EV recovers the individual sensor using the complete billing interval's exact midnight endpoints, then adds today's live daily reading once. Missing outer endpoints still produce an explicit error, not a fabricated value. Grid billing, dashboard, dates, tariffs and stored history are unchanged. Added tests for missing intermediate hours and internal midnight, endpoints and anomalous observed corrections. Real Recorder data for 2026-11-27 not yet supplied.
+
+## Independent meter accuracy
+
+Home and EV measurements are indicative. Allow differences up to 5 kWh per tariff when measured consumers exceed Grid, including a small inclusive-Home/EV overlap. Keep measured kWh visible, reconcile only variable-cost allocation proportionally to the authoritative Grid when necessary, keep fixed charges separate, and expose measurement difference and allocation metadata. Forecast uses allocated energy rather than magnifying discrepancies. Larger discrepancies still require checking the meters/topology. Grid invoice and dashboard files unchanged.
