@@ -95,8 +95,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry,
         update_interval=timedelta(minutes=UPDATE_INTERVAL_MINUTES),
     )
-    if await async_restore_original_grid(coordinator):
-        _LOGGER.info("EVN restored original cumulative Grid meters; billing dates retained")
+    try:
+        if await async_restore_original_grid(coordinator):
+            _LOGGER.info("EVN restored original cumulative Grid meters; billing dates retained")
+    except Exception:
+        _LOGGER.warning("EVN automatic Grid migration could not be verified; retaining current settings", exc_info=True)
     coordinator.calculator = Calculator(coordinator)
     await coordinator.async_config_entry_first_refresh()
 
