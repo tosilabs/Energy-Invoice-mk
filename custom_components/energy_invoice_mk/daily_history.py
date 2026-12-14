@@ -42,34 +42,47 @@ def hourly_day_total(rows, start, end):
     return ordered[-1]
 
 def hourly_day_sum(rows, start, end):
-    """Estimate a finished day's consumption using Recorder's reset-aware sum.
+    """Net daily energy from exact midnight sums; intermediate gaps are safe
+    for the net difference, but prevent verification of unobserved corrections."""
+    return bounded_sum_delta(rows, start, end)
 
-    Both midnight boundaries and every intervening hourly sample must exist.
-    Never guess missing readings. Keep small signed corrections in the net
-    difference, and reject material reversals.
+
+def bounded_sum_delta(rows, start, end, *, day_key=None):
+    """Read a reset-adjusted interval from exact opening/closing buckets.
+
+    Intermediate samples are useful for detecting anomalous reversals, but
+    are not needed for subtraction of cumulative endpoints. Never infer a
+    missing endpoint, fill a missing hour with zero, or clamp signed changes.
+    day_key assigns observed negative changes to local days.
     """
     expected = int(round((end-start)/3600))
     if expected <= 0 or abs((end-start)-expected*3600) > 1:
-        raise ValueError("Unsupported hourly day boundary")
+        raise ValueError("Unsupported hourly interval boundary")
     values = {}
     for row in rows:
         try:
             stop = timestamp(row["end"])
             index = int(round((stop-start)/3600))
-            if 0 <= index <= expected and abs(stop-start-index*3600) <= 1:
-                value = daily_number(row["sum"])
-                if index in values and abs(values[index]-value) > 0.000001:
-                    raise ValueError("Conflicting hourly sums")
-                values[index] = value
+            if not (0 <= index <= expected and abs(stop-start-index*3600) <= 1):
+                continue
+            value = daily_number(row["sum"])
         except (TypeError, KeyError, OverflowError):
             continue
-    if len(values) != expected+1:
-        raise ValueError("Incomplete reset-adjusted hourly sums")
-    ordered = [values[i] for i in range(expected+1)]
-    negative = fsum(max(0.0, a-b) for a,b in zip(ordered, ordered[1:]))
-    if negative > MAX_DAILY_SUM_CORRECTION_KWH + 0.000001:
+        if index in values and abs(values[index]-value) > 0.000001:
+            raise ValueError("Conflicting hourly sums")
+        values[index] = value
+    if 0 not in values or expected not in values:
+        raise ValueError("Incomplete reset-adjusted hourly sums: missing interval boundary")
+    ordered = sorted(values.items())
+    corrections = {}
+    for (_, a), (index, b) in zip(ordered, ordered[1:]):
+        if b < a:
+            key = day_key(start + index*3600 - 0.001) if day_key else None
+            corrections.setdefault(key, []).append(a-b)
+    if any(fsum(parts) > MAX_DAILY_SUM_CORRECTION_KWH + 0.000001
+           for parts in corrections.values()):
         raise ValueError("Decreasing reset-adjusted hourly sum")
-    net = ordered[-1] - ordered[0]
+    net = values[expected] - values[0]
     if net < -0.000001:
         raise ValueError("Negative daily net consumption")
     return max(0.0, net)

@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1] / "custom_components/energy_invoice_m
 pkg = types.ModuleType("_evn_daily_tests")
 pkg.__path__ = [str(root)]
 sys.modules[pkg.__name__] = pkg
-from _evn_daily_tests.daily_history import daily_number, hourly_day_total, hourly_day_sum
+from _evn_daily_tests.daily_history import daily_number, hourly_day_total, hourly_day_sum, bounded_sum_delta
 
 
 class DailyHistoryTests(unittest.TestCase):
@@ -60,11 +60,38 @@ class DailyHistoryTests(unittest.TestCase):
         rows[12]["state"] = 0
         self.assertEqual(hourly_day_sum(rows,0,86400),12)
 
-    def test_sum_fallback_missing_boundary_or_hour(self):
+    def test_sum_fallback_missing_boundary(self):
         rows = self.sum_rows()
-        for subset in (rows[1:], rows[:-1], rows[:10]+rows[11:]):
+        for subset in (rows[1:], rows[:-1]):
             with self.assertRaises(ValueError):
                 hourly_day_sum(subset,0,86400)
+
+    def test_sum_fallback_missing_intermediate_hour(self):
+        rows = self.sum_rows()
+        self.assertEqual(hourly_day_sum(rows[:10]+rows[11:],0,86400),12)
+        self.assertEqual(hourly_day_sum([rows[0],rows[-1]],0,86400),12)
+
+    def test_period_missing_internal_midnight(self):
+        rows = self.sum_rows(72)
+        rows = [row for i,row in enumerate(rows) if i not in (22,23,24,25,26,48)]
+        self.assertEqual(bounded_sum_delta(rows,0,72*3600,day_key=lambda t:int(t//86400)),36)
+
+    def test_period_observed_corrections_separate_days(self):
+        rows = self.sum_rows(48)
+        rows[12]["sum"] = rows[11]["sum"]-0.06
+        rows[36]["sum"] = rows[35]["sum"]-0.06
+        self.assertEqual(bounded_sum_delta(rows,0,48*3600,day_key=lambda t:int(t//86400)),24)
+
+    def test_period_observed_large_reversal(self):
+        rows = self.sum_rows(48)
+        rows[30]["sum"] = rows[29]["sum"]-1
+        with self.assertRaises(ValueError):
+            bounded_sum_delta(rows,0,48*3600,day_key=lambda t:int(t//86400))
+
+    def test_period_missing_outer_boundary_rejected(self):
+        rows = self.sum_rows(48)
+        with self.assertRaises(ValueError):
+            bounded_sum_delta(rows[1:],0,48*3600)
 
     def test_sum_fallback_decreasing_sum(self):
         rows = self.sum_rows()

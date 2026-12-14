@@ -95,7 +95,7 @@ from .const import (
 from .billing import next_boundary, scheduled_boundary, consumption, control_metrics
 from .advanced import CONSUMER_KEYS, daily_total, allocate, nonoverlapping_history, project_allocation
 from .history_recovery import statistic_at_boundary, historical_delta, overlaps, completed_periods
-from .daily_history import daily_number, hourly_day_total, hourly_day_sum
+from .daily_history import daily_number, hourly_day_total, hourly_day_sum, bounded_sum_delta
 from .const import (CONF_BILLING_DAY, DEFAULT_BILLING_DAY, CONF_PERIOD_END_DATE,
     CONF_AUTO_RESET, CONF_TARGET_PERCENT, CONF_VT_SHARE_TARGET, CONF_TARGET_BLOCK,
     CONF_PERIOD_REVISION, CONF_OPENING_PEAK, CONF_OPENING_OFFPEAK)
@@ -478,6 +478,44 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
                        for a,e in zip(amounts, entities)]
         return amounts
 
+    async def _consumer_completed_totals(self, entities, start, boundary):
+        """Recover each consumer independently, using whole-period sums only
+        when an internal daily boundary is missing."""
+        totals, sources = [], set()
+        for entity in entities:
+            try:
+                values, source = await self._completed_daily_totals(
+                    (entity,), start, boundary, consumer_fallback=True)
+                value = values[0]
+            except ValueError as err:
+                if "Incomplete" not in str(err):
+                    raise
+                state = self.hass.states.get(entity)
+                if (state is None or state.attributes.get("state_class") != "total_increasing"
+                        or self._previous_day_reading(state, dt_util.now().date()) is None):
+                    raise
+                from homeassistant.components.recorder import get_instance
+                from homeassistant.components.recorder.statistics import statistics_during_period
+                first, last = self._midnight(start), self._midnight(boundary)
+                # Query one extra opening hour. This can bridge a missing
+                # internal midnight without guessing the consumption of a day.
+                stats = await get_instance(self.hass).async_add_executor_job(
+                    partial(statistics_during_period, self.hass,
+                            first-timedelta(hours=1), last, {entity},
+                            "hour", {"energy":"kWh"}, {"sum"}))
+                try:
+                    value = bounded_sum_delta(
+                        stats.get(entity, []), first.timestamp(), last.timestamp(),
+                        day_key=lambda ts: dt_util.as_local(
+                            datetime.fromtimestamp(ts, tz=timezone.utc)).date())
+                except ValueError as fallback_err:
+                    raise ValueError(
+                        f"{entity} / {start} to {boundary}: {fallback_err}") from fallback_err
+                source = "period_statistics_sum_estimate"
+            totals.append(value)
+            sources.update(source.split("+"))
+        return totals, "+".join(sorted(sources))
+
     async def _consumer_details(self, start, end, grid, bill, tariffs=None):
         entities = tuple(self._get_cfg(k) for k in CONSUMER_KEYS)
         if not any(entities):
@@ -489,8 +527,8 @@ class EnergyInvoiceCoordinator(DataUpdateCoordinator):
             if not start <= end <= today:
                 raise ValueError("Invalid daily range")
             boundary = min(end + timedelta(days=1), today)
-            values, source = await self._completed_daily_totals(
-                entities, start, boundary, consumer_fallback=True)
+            values, source = await self._consumer_completed_totals(
+                entities, start, boundary)
             if end == today:
                 values = [daily_total(a, self._daily_reading(e, today))
                           for a,e in zip(values, entities)]
