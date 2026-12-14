@@ -1,4 +1,4 @@
-title: "EVN"
+title: Energy Invoice MK
 path: evn-energy
 icon: mdi:lightning-bolt
 type: masonry
@@ -30,7 +30,10 @@ cards:
       {% macro a(k) -%}{{ state_attr(e,k) if state_attr(e,k) is not none else '—' }}{%- endmacro %}
       {% if state_attr(e,'billing_status') == 'ok' %}
       # {{ a('today_vt_remaining') }} kWh
-      Rezerva e sigurt për sot (Daily Grid).
+      Rezerva e sigurt për sot.
+      {% if state_attr(e,'today_status') == 'needs_attention' %}
+      ⚠️ {{ state_attr(e,'today_error') or 'Mungon leximi i mesnatës.' }} (Fatura Grid vazhdon.)
+      {% endif %}
       
       | Sot | kWh |
       |---|---:|

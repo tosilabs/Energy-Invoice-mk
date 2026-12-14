@@ -31,7 +31,10 @@ views:
           {% macro a(k) -%}{{ state_attr(e,k) if state_attr(e,k) is not none else '—' }}{%- endmacro %}
           {% if state_attr(e,'billing_status') == 'ok' %}
           # {{ a('today_vt_remaining') }} kWh
-          Rezerva e sigurt për sot (Daily Grid).
+          Rezerva e sigurt për sot.
+          {% if state_attr(e,'today_status') == 'needs_attention' %}
+          ⚠️ {{ state_attr(e,'today_error') or 'Mungon leximi i mesnatës.' }} (Fatura Grid vazhdon.)
+          {% endif %}
           
           | Sot | kWh |
           |---|---:|
@@ -321,48 +324,72 @@ views:
     cards:
       - type: vertical-stack
         cards:
-          - type: markdown
-            content: '## 🔢 Kalkulator periudhe (deri 62 ditë)'
           - type: horizontal-stack
             cards:
               - type: button
+                entity: button.evn_calculator_last_30_days
                 name: 30 ditët e fundit
                 icon: mdi:calendar-range
                 tap_action:
                   action: call-service
-                  service: script.evn_set_last_30_days
+                  service: button.press
+                  target:
+                    entity_id: button.evn_calculator_last_30_days
               - type: button
+                entity: button.evn_calculator_previous_month
                 name: Muaji i kaluar
                 icon: mdi:calendar-arrow-left
                 tap_action:
                   action: call-service
-                  service: script.evn_set_previous_month
+                  service: button.press
+                  target:
+                    entity_id: button.evn_calculator_previous_month
           - type: entities
+            title: Kalkulatori i faturës
             entities:
-              - entity: input_datetime.evn_calc_start
-                name: Data fillimit
-                icon: mdi:calendar-start
-              - entity: input_datetime.evn_calc_end
-                name: Data mbarimit
-                icon: mdi:calendar-end
+              - entity: date.evn_calculator_start
+                name: Fillimi
+              - entity: date.evn_calculator_end
+                name: Përfundimi
           - type: button
-            name: ⚡ Llogarit faturën
+            entity: button.evn_calculator_calculate
+            name: Llogarit faturën
             icon: mdi:calculator
-            show_name: true
-            show_icon: true
             tap_action:
               action: call-service
-              service: script.evn_calculate_period
-          - type: entities
-            entities:
-              - entity: input_text.evn_calc_result
-                name: Rezultati
-                icon: mdi:text-box-outline
-      - type: markdown
-        title: "Informacion"
-        entity_id: sensor.fatos_total_bill_current_period
-        content: |
-          Zgjidh deri në 62 ditë, përfshirë fillimin dhe fundin. Përdor tarifat aktuale; nuk ndryshon periudhën aktive. Për gjithë vitin përdor Historikun.
+              service: button.press
+              target:
+                entity_id: button.evn_calculator_calculate
+          - type: markdown
+            entity_id: sensor.evn_calculator_result
+            content: |
+              {% set e = 'sensor.evn_calculator_result' %}
+              {% set s = state_attr(e,'status') %}
+              {% if s == 'ok' %}
+              # {{ states(e) }} MKD
+              {{ state_attr(e,'start_date') }} → {{ state_attr(e,'end_date') }}
+
+              | VT | NT | Gjithsej |
+              |---:|---:|---:|
+              | {{ state_attr(e,'vt_consumption') }} | {{ state_attr(e,'nt_consumption') }} | {{ state_attr(e,'total_consumption') }} kWh |
+
+              {% set d = state_attr(e,'consumer_breakdown') or {} %}
+              {% if d.get('status') == 'ok' %}
+              | Home | EV Charger |
+              |---:|---:|
+              | {{ d.home.cost_mkd }} MKD | {{ d.ev.cost_mkd }} MKD |
+              {% else %}
+              Home/EV: {{ d.get('error') or 'Pa të dhëna.' }}
+              {% endif %}
+              {% elif s == 'calculating' %}
+              Duke llogaritur...
+              {% elif s == 'error' %}
+              ⚠️ {{ state_attr(e,'error') }}
+              {% else %}
+              Zgjidh datat dhe shtyp Llogarit faturën.
+              {% endif %}
+
+              Maksimumi 62 ditë. Vlerësim me tarifat aktuale.
   - title: "Cilësimet"
     path: evn-settings
     icon: mdi:cog

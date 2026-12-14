@@ -56,6 +56,8 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import EnergyInvoiceCoordinator
+from .calculator import calculator_device
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 UNIT_MKD = "MKD"
 
@@ -372,6 +374,7 @@ async def async_setup_entry(
         EnergyInvoiceSensor(coordinator, entry, description)
         for description in SENSOR_DESCRIPTIONS
     )
+    async_add_entities([CalculatorResult(coordinator.calculator)])
 
 
 class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSensor):
@@ -429,7 +432,7 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
                     "target_percent", "target_block", "budget_status", "billing_status", "billing_error",
                     "last_updated", "planned_cost_so_far", "history_coverage",
                     "invoice_history", "history_gaps", "recovered_period_count",
-                    "daily_grid", "today_vt", "today_nt", "today_vt_budget", "today_vt_remaining", "consumer_breakdown", "consumer_forecast", "history_conflicts", "standard_30_days", "daily_history_source", "consumer_entities", "home_includes_ev")},
+                    "daily_grid", "today_vt", "today_nt", "today_vt_budget", "today_vt_remaining", "consumer_breakdown", "consumer_forecast", "history_conflicts", "standard_30_days", "daily_history_source", "consumer_entities", "home_includes_ev", "today_status", "today_error")},
                 "estimated_bill_mkd": data.get(DATA_ESTIMATED_MONTHLY),
                 "daily_average_mkd": data.get(DATA_DAILY_AVERAGE_COST),
                 "total_kwh": data.get(DATA_TOTAL_CONSUMPTION),
@@ -483,3 +486,38 @@ class EnergyInvoiceSensor(CoordinatorEntity[EnergyInvoiceCoordinator], RestoreSe
             }
 
         return {}
+
+
+class CalculatorResult(SensorEntity):
+    """Result of the built-in calculator, independent of active billing."""
+    _attr_should_poll = False
+    _attr_has_entity_name = True
+    _attr_name = "EVN Calculator Result"
+    _attr_native_unit_of_measurement = UNIT_MKD
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_icon = "mdi:calculator"
+
+    def __init__(self, calculator):
+        self.calculator = calculator
+        self._attr_unique_id = f"{calculator.entry.entry_id}_evn_calculator_result"
+        self.entity_id = "sensor.evn_calculator_result"
+        self._attr_device_info = calculator_device(calculator.entry)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(async_dispatcher_connect(
+            self.hass, self.calculator.signal, self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        return self.calculator.result.get(DATA_TOTAL_COST) if self.calculator.status == "ok" else None
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            **self.calculator.result,
+            "status": self.calculator.status,
+            "error": self.calculator.error,
+            "start_date": self.calculator.start.isoformat(),
+            "end_date": self.calculator.end.isoformat(),
+        }
