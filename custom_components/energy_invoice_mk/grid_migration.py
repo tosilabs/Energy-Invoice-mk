@@ -83,8 +83,8 @@ async def _recorded_snapshot(coordinator, start, current):
 
 
 async def async_restore_original_grid(coordinator):
-    """Migrate only the exact known Daily Grid regression."""
-    if not coordinator._daily_mode() or tuple(coordinator._get_entity_ids()) != DAILY_GRID:
+    """Repair the known daily-source or cumulative-mode regression."""
+    if not coordinator._daily_mode() or tuple(coordinator._get_entity_ids()) not in (DAILY_GRID, ORIGINAL_GRID):
         return False
     await coordinator._load()
     active = coordinator._stored_data.get("active_period") or {}
@@ -116,8 +116,17 @@ async def async_restore_original_grid(coordinator):
 
         # The last valid invoice may have the exact opening already recovered
         # by Beta 3. Never derive it from a stale total alone.
-        opening = verified_snapshot(coordinator._stored_data.get("last_display"), start, current)
-        source = "saved verified invoice"
+        opening = None
+        source = "existing cumulative period"
+        if (active.get("start") == start.isoformat()
+                and tuple(active.get("entities", ())) == ORIGINAL_GRID
+                and not active.get("daily_grid", False)):
+            candidate = [_number(v) for v in active.get("opening", [])]
+            if len(candidate) == 2 and all(v is not None and v <= c for v,c in zip(candidate,current)):
+                opening = candidate
+        if opening is None:
+            source = "saved verified invoice"
+            opening = verified_snapshot(coordinator._stored_data.get("last_display"), start, current)
         if opening is None:
             source = "Recorder midnight boundary"
             stats = await coordinator._statistic_boundary(start, ORIGINAL_GRID)

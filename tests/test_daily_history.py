@@ -83,5 +83,31 @@ class DailyHistoryTests(unittest.TestCase):
         self.assertEqual(hourly_day_sum(rows,0,86400),0)
 
 
+    def test_real_november_30_signed_correction(self):
+        states = [0,0,0,0,0,0,0,0,1.82,3.08,4.35,6.51,8.72,11.06,11.06,11.06,11.62,11.59,11.96,12.83,14.17,15.03,15.77,15.77,15.77]
+        rows = [{"end": i*3600, "state": v, "sum": 20507.549776014697+v}
+                for i,v in enumerate(states)]
+        with self.assertRaises(ValueError):
+            hourly_day_total(rows,0,86400)
+        self.assertAlmostEqual(hourly_day_sum(rows,0,86400),15.77,places=8)
+
+    def test_corrections_are_net_not_clamped(self):
+        rows = self.sum_rows()
+        rows[12]["sum"] = rows[11]["sum"] - 0.03
+        self.assertAlmostEqual(hourly_day_sum(rows,0,86400),12)
+
+    def test_multiple_corrections_over_budget_rejected(self):
+        rows = self.sum_rows()
+        rows[12]["sum"] = rows[11]["sum"] - 0.06
+        rows[16]["sum"] = rows[15]["sum"] - 0.06
+        with self.assertRaises(ValueError):
+            hourly_day_sum(rows,0,86400)
+
+    def test_negative_net_rejected(self):
+        rows = [{"end":i*3600,"sum":100-i*0.001} for i in range(25)]
+        with self.assertRaises(ValueError):
+            hourly_day_sum(rows,0,86400)
+
+
 if __name__ == "__main__":
     unittest.main()

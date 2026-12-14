@@ -25,7 +25,7 @@ from .const import (
 )
 from .coordinator import EnergyInvoiceCoordinator
 from .calculator import Calculator
-from .grid_migration import async_restore_original_grid, DAILY_GRID
+from .grid_migration import async_restore_original_grid, DAILY_GRID, ORIGINAL_GRID
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,7 +119,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(async_track_state_change_event(hass, entities, _meter_changed))
 
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
-    if coordinator._daily_mode() and tuple(coordinator._get_entity_ids()) == DAILY_GRID:
+    if coordinator._daily_mode() and tuple(coordinator._get_entity_ids()) in (DAILY_GRID, ORIGINAL_GRID):
         # Meters may not yet have restored their state when the entry starts.
         # Retry while the original pair is unavailable; a successful options
         # update reloads the entry and unregisters this timer.

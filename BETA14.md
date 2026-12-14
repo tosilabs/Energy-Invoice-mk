@@ -1,0 +1,3 @@
+# Beta 14
+
+Home/EV hourly sum fallback accepts cumulative negative corrections up to 0.1 kWh per local day and uses the signed net difference. This deliberately bounded tolerance covers the reported 0.03 kWh correction on 2026-11-30. Missing buckets, larger corrections, conflicting sums and negative net consumption still fail. Recovered values remain estimates. The known original cumulative Grid pair is normalized to cumulative mode in setup/options and repaired on startup with verified openings, without remapping arbitrary user meters. No dashboard or tariff changes. Tests include the supplied historical day and regression cases; live HA verification still required.

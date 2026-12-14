@@ -95,3 +95,24 @@ async def test_saved_snapshot_avoids_missing_recorder_boundary():
     options = c.hass.config_entries.async_update_entry.call_args.kwargs["options"]
     assert options["opening_peak"] == 100
     assert options["opening_offpeak"] == 110
+
+
+@pytest.mark.asyncio
+async def test_original_pair_wrong_daily_flag_is_repaired():
+    c = make_coordinator(entities=ORIGINAL_GRID)
+    assert await async_restore_original_grid(c)
+    options = c.hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    assert options["daily_grid"] is False
+    assert options["peak_entity"] == ORIGINAL_GRID[0]
+
+
+@pytest.mark.asyncio
+async def test_preserve_original_active_opening():
+    c = make_coordinator(entities=ORIGINAL_GRID, opening=None)
+    c._stored_data["active_period"].update(
+        entities=list(ORIGINAL_GRID), daily_grid=False, opening=[100,110])
+    assert await async_restore_original_grid(c)
+    c._statistic_boundary.assert_not_awaited()
+    options = c.hass.config_entries.async_update_entry.call_args.kwargs["options"]
+    assert options["opening_peak"] == 100
+    assert options["opening_offpeak"] == 110

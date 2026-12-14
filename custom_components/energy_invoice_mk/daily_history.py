@@ -1,5 +1,8 @@
 """Daily Utility Meter recovery independent of Recorder cumulative sums."""
-from math import isfinite
+from math import isfinite, fsum
+
+# Allow small signed meter corrections, not major statistic reversals.
+MAX_DAILY_SUM_CORRECTION_KWH = 0.1
 from .history_recovery import timestamp
 
 
@@ -42,7 +45,8 @@ def hourly_day_sum(rows, start, end):
     """Estimate a finished day's consumption using Recorder's reset-aware sum.
 
     Both midnight boundaries and every intervening hourly sample must exist.
-    Never guess missing readings or accept a decreasing accumulated sum.
+    Never guess missing readings. Keep small signed corrections in the net
+    difference, and reject material reversals.
     """
     expected = int(round((end-start)/3600))
     if expected <= 0 or abs((end-start)-expected*3600) > 1:
@@ -62,6 +66,10 @@ def hourly_day_sum(rows, start, end):
     if len(values) != expected+1:
         raise ValueError("Incomplete reset-adjusted hourly sums")
     ordered = [values[i] for i in range(expected+1)]
-    if any(b+0.000001 < a for a,b in zip(ordered, ordered[1:])):
+    negative = fsum(max(0.0, a-b) for a,b in zip(ordered, ordered[1:]))
+    if negative > MAX_DAILY_SUM_CORRECTION_KWH + 0.000001:
         raise ValueError("Decreasing reset-adjusted hourly sum")
-    return max(0.0, ordered[-1]-ordered[0])
+    net = ordered[-1] - ordered[0]
+    if net < -0.000001:
+        raise ValueError("Negative daily net consumption")
+    return max(0.0, net)

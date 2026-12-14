@@ -66,6 +66,14 @@ def _advanced_fields(cfg):
     return fields
 
 
+def _normalize_grid_mode(cfg):
+    """The known original pair is cumulative, never midnight-reset daily."""
+    cfg = dict(cfg)
+    if (cfg.get(CONF_PEAK_ENTITY), cfg.get(CONF_OFFPEAK_ENTITY)) == ORIGINAL_GRID:
+        cfg["daily_grid"] = False
+    return cfg
+
+
 def _sensor_error(cfg):
     grid = [cfg.get(CONF_PEAK_ENTITY), cfg.get(CONF_OFFPEAK_ENTITY)]
     consumers = [cfg.get(k) for k in CONSUMER_KEYS]
@@ -131,6 +139,7 @@ class EnergyInvoiceMKConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Step 2: Select peak (VT) and off-peak (NT) accumulative energy sensors."""
         errors: dict = {}
         if user_input is not None:
+            user_input = _normalize_grid_mode(user_input)
             peak = user_input.get(CONF_PEAK_ENTITY) or None
             offpeak = user_input.get(CONF_OFFPEAK_ENTITY) or None
             if _sensor_error(user_input):
@@ -263,7 +272,7 @@ class EnergyInvoiceMKOptionsFlow(config_entries.OptionsFlow):
             cfg[CONF_PERIOD_END_DATE] = active["end"]
         errors = {}
         if user_input is not None:
-            user_input = dict(user_input)
+            user_input = _normalize_grid_mode(user_input)
             user_input.pop(CONF_PERIOD_END_DATE, None)
             if not _valid_dates(user_input):
                 errors["base"] = "invalid_dates"
